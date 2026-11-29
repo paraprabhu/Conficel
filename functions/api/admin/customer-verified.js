@@ -36,8 +36,13 @@ export async function onRequestPost({ request, env }) {
   const city = cf.city || '';
   const state = cf.region || '';
   const countryCode = cf.country || '';
+  let countryName = countryCode;
+  if (countryCode) {
+    try { countryName = new Intl.DisplayNames(['en'], { type: 'region' }).of(countryCode) || countryCode; }
+    catch { countryName = countryCode; }
+  }
   const regionFallback = user.user_metadata?.region || user.user_metadata?.country || user.app_metadata?.country || '';
-  const locationParts = [city, state, countryCode].filter(Boolean);
+  const locationParts = [city, state, countryName].filter(Boolean);
   const visitorLocation = locationParts.length
     ? locationParts.join(', ')
     : (regionFallback || 'Not available');
