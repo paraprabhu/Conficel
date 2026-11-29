@@ -104,6 +104,18 @@
     verificationStatus.textContent = verified ? 'Verified' : 'Pending';
     resendBtn.hidden = verified;
   }
+  async function notifyAdminAfterVerification(session) {
+    const accessToken = session?.access_token;
+    if (!accessToken) return;
+    try {
+      await fetch('/api/admin/customer-verified', {
+        method:'POST',
+        headers:{authorization:'Bearer '+accessToken}
+      });
+    } catch (error) {
+      console.warn('[ConfiCel] Admin signup notification could not be requested.');
+    }
+  }
   openBtn.addEventListener('click', async () => {
     if (!supabaseClient) { showModal(); say('Authentication is not configured yet. Check the Supabase project settings and reload.', 'error'); return; }
     const {data} = await supabaseClient.auth.getSession();
@@ -151,6 +163,7 @@
         if (data.session && data.user?.email_confirmed_at) {
           say('Account created successfully.', 'success');
           updateSession(data.session);
+          await notifyAdminAfterVerification(data.session);
         } else {
           if (data.session) await supabaseClient.auth.signOut();
           showVerification(email, 'Enter the 6-digit code sent by email to verify your address.');
@@ -204,6 +217,7 @@
       form.hidden = true;
       say('Email verified. Your account is ready.', 'success');
       updateSession(data.session);
+      await notifyAdminAfterVerification(data.session);
     } catch (err) {
       verifyMessage.textContent = err.message || 'The code could not be verified. Request a new code and try again.';
       verifyMessage.className = 'auth-message error';
