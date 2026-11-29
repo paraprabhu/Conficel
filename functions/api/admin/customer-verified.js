@@ -31,7 +31,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const fullName = user.user_metadata?.full_name || user.user_metadata?.name || 'Not provided';
-  const country = user.user_metadata?.country || user.app_metadata?.country || 'Not available';
+  const region = user.user_metadata?.region || user.user_metadata?.country || user.app_metadata?.country || 'Not available';
   const createdAt = user.created_at ? new Date(user.created_at).toISOString() : new Date().toISOString();
 
   const sent = await sendAdminNotification(env, {
@@ -44,7 +44,7 @@ export async function onRequestPost({ request, env }) {
       '',
       'Customer name: ' + fullName,
       'Customer email: ' + user.email,
-      'Country: ' + country,
+      'Region: ' + region,
       'Account created (UTC): ' + createdAt,
       'User ID: ' + user.id
     ].join('\n')
