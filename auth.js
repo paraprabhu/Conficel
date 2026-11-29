@@ -35,6 +35,22 @@
   let mode = window.location.hash.includes('type=recovery') ? 'recovery' : 'signup';
   let supabaseClient = null;
   let pendingVerificationEmail = '';
+  function getConficelRegion() {
+    const path = window.location.pathname.toLowerCase();
+    if (path === '/in' || path.startsWith('/in/')) return 'India';
+    if (path === '/us' || path.startsWith('/us/')) return 'United States';
+    if (path === '/ae' || path.startsWith('/ae/')) return 'United Arab Emirates';
+    if (path === '/eu' || path.startsWith('/eu/')) return 'Europe';
+    return '';
+  }
+  async function ensureUserRegion(user) {
+    const region = getConficelRegion();
+    if (!region || !user || user.user_metadata?.region) return;
+    const { error } = await supabaseClient.auth.updateUser({
+      data: { ...user.user_metadata, region }
+    });
+    if (error) console.warn('[ConfiCel account] Could not save regional information:', error.message);
+  }
   function addPasswordVisibilityToggle(input) {
     if (!input || input.dataset.visibilityToggle === 'ready') return;
     input.dataset.visibilityToggle = 'ready';
@@ -175,7 +191,7 @@
       } else if (mode === 'signup') {
         const {data, error} = await supabaseClient.auth.signUp({
           email, password,
-          options: { data: { full_name: nameInput.value.trim() } }
+          options: { data: { full_name: nameInput.value.trim(), region: getConficelRegion() || null } }
         });
         if (error) throw error;
         if (data.session && data.user?.email_confirmed_at) {
@@ -189,6 +205,7 @@
       } else {
         const {data, error} = await supabaseClient.auth.signInWithPassword({email, password});
         if (error) throw error;
+        await ensureUserRegion(data.user);
         if (!data.user.email_confirmed_at) {
           await supabaseClient.auth.signOut();
           showVerification(email, 'Enter the 6-digit code sent by email to verify your address.');
