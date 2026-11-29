@@ -106,14 +106,32 @@
   }
   async function notifyAdminAfterVerification(session) {
     const accessToken = session?.access_token;
-    if (!accessToken) return;
+    if (!accessToken) {
+      console.warn('[ConfiCel admin email] No access token was available after verification.');
+      return;
+    }
     try {
-      await fetch('/api/admin/customer-verified', {
+      const response = await fetch('/api/admin/customer-verified', {
         method:'POST',
         headers:{authorization:'Bearer '+accessToken}
       });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.notification_sent !== true) {
+        console.error('[ConfiCel admin email] Notification was not confirmed as sent.', {
+          http_status: response.status,
+          notification_sent: result.notification_sent ?? null,
+          error: result.error || null
+        });
+        return;
+      }
+      console.info('[ConfiCel admin email] New-customer notification accepted by SMTP.', {
+        http_status: response.status,
+        notification_sent: true
+      });
     } catch (error) {
-      console.warn('[ConfiCel] Admin signup notification could not be requested.');
+      console.error('[ConfiCel admin email] Notification request failed.', {
+        message: String(error?.message || 'Network error')
+      });
     }
   }
   openBtn.addEventListener('click', async () => {
