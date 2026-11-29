@@ -1,3 +1,5 @@
+import { sendAdminNotification } from '../../_shared/admin-email.js';
+
 const json = (body, status=200) => new Response(JSON.stringify(body), {
   status, headers: {'content-type':'application/json; charset=utf-8','cache-control':'no-store'}
 });
@@ -72,6 +74,27 @@ export async function onRequestPost({request, env}) {
   if (!activation.ok || !result?.success) {
     return json({error:'Payment was verified, but plan activation needs support. Please contact support with payment ID '+paymentId+'.'},503);
   }
+
+  // Notify the admin only after Razorpay capture and Supabase plan activation succeed.
+  // A unique payment event key prevents duplicate alerts on repeated verification calls.
+  const amount = (payment.amount / 100).toFixed(2);
+  await sendAdminNotification(env, {
+    eventKey:'payment-captured:'+paymentId,
+    eventType:'payment_captured',
+    userId:user.id,
+    subject:'ConfiCel — Successful payment and plan activation',
+    text:[
+      'A customer payment has been captured and the ConfiCel plan has been activated.',
+      '',
+      'Customer email: '+user.email,
+      'Plan: '+(result.plan || 'Not returned'),
+      'Amount: '+amount+' '+payment.currency,
+      'Payment ID: '+paymentId,
+      'Order ID: '+orderId,
+      'Activated at (UTC): '+new Date().toISOString()
+    ].join('\n')
+  });
+
   return json({success:true,plan:result.plan,tokens_balance:result.tokens_balance,
     subscription_expires_at:result.subscription_expires_at,already_activated:result.already_activated});
 }
