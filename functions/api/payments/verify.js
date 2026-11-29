@@ -98,7 +98,7 @@ export async function onRequestPost({request, env}) {
         'Time (UTC): '+new Date().toISOString(),
         '',
         'Action required: verify the payment record and activate the customer plan safely. Do not ask the customer to pay again before checking this payment ID.'
-      ].join('\\n')
+      ].join('\n')
     });
     return json({error:'Payment was verified, but plan activation needs support. Please contact support with payment ID '+paymentId+'.'},503);
   }
