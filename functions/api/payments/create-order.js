@@ -19,7 +19,7 @@ async function notifyCheckoutFailure(env, user, plan, stage, detail) {
         'Stage: '+stage,
         'Details: '+detail,
         'Time (UTC): '+new Date().toISOString()
-      ].join('\\n')
+      ].join('\n')
     });
   } catch (error) {
     console.error('[ConfiCel admin email] Checkout alert failed:', String(error?.message || 'unknown'));
