@@ -1,6 +1,30 @@
+import { sendAdminNotification } from '../../_shared/admin-email.js';
+
 const json = (body, status=200) => new Response(JSON.stringify(body), {
   status, headers: {'content-type':'application/json; charset=utf-8','cache-control':'no-store'}
 });
+
+async function notifyCheckoutFailure(env, user, plan, stage, detail) {
+  try {
+    await sendAdminNotification(env, {
+      eventKey:'checkout-order-failed:'+crypto.randomUUID(),
+      eventType:'checkout_order_failed',
+      userId:user?.id,
+      subject:'ConfiCel — Checkout order creation issue',
+      text:[
+        'A customer checkout order could not be prepared.',
+        '',
+        'Customer email: '+(user?.email || 'Not available'),
+        'Plan: '+(plan || 'Not selected'),
+        'Stage: '+stage,
+        'Details: '+detail,
+        'Time (UTC): '+new Date().toISOString()
+      ].join('\\n')
+    });
+  } catch (error) {
+    console.error('[ConfiCel admin email] Checkout alert failed:', String(error?.message || 'unknown'));
+  }
+}
 
 function logFailure(stage, details={}) {
   // Never log credentials, access tokens, payment payloads, or customer details.
@@ -85,6 +109,7 @@ export async function onRequestPost({request, env}) {
       });
     } catch {
       logFailure(stage, {reason:'upstream_fetch_failed'});
+      await notifyCheckoutFailure(env, user, plan, stage, 'Razorpay connection failed');
       return json({error:'Could not connect to Razorpay. Please try again.', stage},502);
     }
 
@@ -92,6 +117,7 @@ export async function onRequestPost({request, env}) {
     if (!razorpayResponse.ok || !order?.id) {
       const razorpayCode = order?.error?.code || 'RAZORPAY_ORDER_REJECTED';
       logFailure(stage, {status:razorpayResponse.status, code:razorpayCode});
+      await notifyCheckoutFailure(env, user, plan, stage, 'Razorpay rejected the order request ('+razorpayCode+')');
       return json({error:'Razorpay rejected the order request. Please check the payment configuration.', stage, code:razorpayCode},502);
     }
 
@@ -113,10 +139,12 @@ export async function onRequestPost({request, env}) {
       });
     } catch {
       logFailure(stage, {reason:'upstream_fetch_failed'});
+      await notifyCheckoutFailure(env, user, plan, stage, 'Razorpay order created but saving the order in ConfiCel failed');
       return json({error:'Razorpay order was created, but ConfiCel could not save it. Please contact support before retrying.', stage},503);
     }
     if (!saved.ok) {
       logFailure(stage, {status:saved.status});
+      await notifyCheckoutFailure(env, user, plan, stage, 'Razorpay order created but ConfiCel could not save the payment record (HTTP '+saved.status+')');
       return json({error:'Razorpay order was created, but ConfiCel could not save it. Please contact support before retrying.', stage, code:'SUPABASE_INSERT_FAILED'},503);
     }
 
