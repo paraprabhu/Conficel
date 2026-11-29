@@ -4,7 +4,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 function encodeBase64(value) {
-  return btoa(unescape(encodeURIComponent(value)));
+  const bytes = new TextEncoder().encode(value);\n  let binary = '';\n  for (const byte of bytes) binary += String.fromCharCode(byte);\n  return btoa(binary);
 }
 
 function cleanHeader(value) {
@@ -173,7 +173,7 @@ export async function sendAdminNotification(env, {eventKey, eventType, userId, s
     await markSent(env, eventKey);
     return true;
   } catch (error) {
-    if (reserved) await releaseNotification(env, eventKey);
+    if (reserved && !delivered) await releaseNotification(env, eventKey);
     console.error('[ConfiCel admin email] Delivery failed:', String(error?.message || 'unknown'));
     return false;
   }
