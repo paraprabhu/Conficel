@@ -75,6 +75,19 @@ export async function onRequestPost({request, env}) {
     return json({error:'Payment was verified, but plan activation needs support. Please contact support with payment ID '+paymentId+'.'},503);
   }
 
+  // Cloudflare IP geolocation is approximate and may be unavailable for some requests.
+  const cf = request.cf || {};
+  const city = cf.city || '';
+  const state = cf.region || '';
+  const countryCode = cf.country || '';
+  let countryName = countryCode;
+  if (countryCode) {
+    try { countryName = new Intl.DisplayNames(['en'], { type: 'region' }).of(countryCode) || countryCode; }
+    catch { countryName = countryCode; }
+  }
+  const locationParts = [city, state, countryName].filter(Boolean);
+  const visitorLocation = locationParts.length ? locationParts.join(', ') : 'Not available';
+
   // Notify the admin only after Razorpay capture and Supabase plan activation succeed.
   // A unique payment event key prevents duplicate alerts on repeated verification calls.
   const amount = (payment.amount / 100).toFixed(2);
@@ -87,6 +100,7 @@ export async function onRequestPost({request, env}) {
       'A customer payment has been captured and the ConfiCel plan has been activated.',
       '',
       'Customer email: '+user.email,
+      'Visitor location (approx. from IP): '+visitorLocation,
       'Plan: '+(result.plan || 'Not returned'),
       'Amount: '+amount+' '+payment.currency,
       'Payment ID: '+paymentId,
