@@ -92,7 +92,7 @@ export async function onRequestPost({request, env}) {
       'Payment ID: '+paymentId,
       'Order ID: '+orderId,
       'Activated at (UTC): '+new Date().toISOString()
-    ].join('\\n')
+    ].join('\n')
   });
 
   return json({success:true,plan:result.plan,tokens_balance:result.tokens_balance,
