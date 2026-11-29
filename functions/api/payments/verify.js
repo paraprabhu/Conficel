@@ -72,6 +72,34 @@ export async function onRequestPost({request, env}) {
   });
   const result = await activation.json().catch(()=>null);
   if (!activation.ok || !result?.success) {
+    // The payment is captured, but the customer's plan is not active. Alert admin immediately.
+    const cf = request.cf || {};
+    const countryCode = cf.country || '';
+    let countryName = countryCode;
+    if (countryCode) {
+      try { countryName = new Intl.DisplayNames(['en'], { type: 'region' }).of(countryCode) || countryCode; }
+      catch { countryName = countryCode; }
+    }
+    const visitorLocation = [cf.city || '', cf.region || '', countryName].filter(Boolean).join(', ') || 'Not available';
+    await sendAdminNotification(env, {
+      eventKey:'payment-activation-failed:'+paymentId,
+      eventType:'payment_activation_failed',
+      userId:user.id,
+      subject:'URGENT — ConfiCel payment captured but plan activation failed',
+      text:[
+        'URGENT: Razorpay confirms the payment is captured, but ConfiCel plan activation failed.',
+        '',
+        'Customer email: '+user.email,
+        'Visitor location (approx. from IP): '+visitorLocation,
+        'Payment ID: '+paymentId,
+        'Order ID: '+orderId,
+        'Amount: '+(payment.amount / 100).toFixed(2)+' '+payment.currency,
+        'Activation response status: '+activation.status,
+        'Time (UTC): '+new Date().toISOString(),
+        '',
+        'Action required: verify the payment record and activate the customer plan safely. Do not ask the customer to pay again before checking this payment ID.'
+      ].join('\\n')
+    });
     return json({error:'Payment was verified, but plan activation needs support. Please contact support with payment ID '+paymentId+'.'},503);
   }
 
