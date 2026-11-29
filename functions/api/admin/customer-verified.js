@@ -31,7 +31,16 @@ export async function onRequestPost({ request, env }) {
   }
 
   const fullName = user.user_metadata?.full_name || user.user_metadata?.name || 'Not provided';
-  const region = user.user_metadata?.region || user.user_metadata?.country || user.app_metadata?.country || 'Not available';
+  // Cloudflare's IP-based location is approximate and may be absent for some requests.
+  const cf = request.cf || {};
+  const city = cf.city || '';
+  const state = cf.region || '';
+  const countryCode = cf.country || '';
+  const regionFallback = user.user_metadata?.region || user.user_metadata?.country || user.app_metadata?.country || '';
+  const locationParts = [city, state, countryCode].filter(Boolean);
+  const visitorLocation = locationParts.length
+    ? locationParts.join(', ')
+    : (regionFallback || 'Not available');
   const createdAt = user.created_at ? new Date(user.created_at).toISOString() : new Date().toISOString();
 
   const sent = await sendAdminNotification(env, {
@@ -44,7 +53,7 @@ export async function onRequestPost({ request, env }) {
       '',
       'Customer name: ' + fullName,
       'Customer email: ' + user.email,
-      'Region: ' + region,
+      'Visitor location (approx. from IP): ' + visitorLocation,
       'Account created (UTC): ' + createdAt,
       'User ID: ' + user.id
     ].join('\n')
