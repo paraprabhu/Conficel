@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="ConfiCel helps businesses turn invoices, purchase orders, quotations and cheques into structured spreadsheet data. Choose your region to see the right experience.">
     <link rel="canonical" href="https://conficel.com/">
+  <link rel="alternate" hreflang="en-IN" href="https://conficel.com/in/">
+  <link rel="alternate" hreflang="en-US" href="https://conficel.com/us/">
+  <link rel="alternate" hreflang="en-150" href="https://conficel.com/eu/">
+  <link rel="alternate" hreflang="en-AE" href="https://conficel.com/ae/">
+  <link rel="alternate" hreflang="x-default" href="https://conficel.com/">
 <meta name="theme-color" content="#071326">
   <title>ConfiCel — Document Data, Made Simple</title>
   <link rel="icon" href="/assets/conficel-mark.svg" type="image/svg+xml">
@@ -44,26 +49,9 @@
       <a class="region" href="/eu/"><span class="flag">🇪🇺</span><h2>Europe</h2><p>For businesses across Europe</p><span class="currency">EUR · €</span></a>
       <a class="region" href="/ae/"><span class="flag">🇦🇪</span><h2>United Arab Emirates</h2><p>For businesses in the UAE</p><span class="currency">AED</span></a>
     </div>
-    <p class="auto" id="region-status" aria-live="polite">Selecting the best regional experience…</p>
+    <p class="auto" id="region-status" aria-live="polite">Choose your region above. You can change regions at any time.</p>
   </section></main>
   <footer><span>© <span id="year"></span> ConfiCel</span><span>Tools that simplify work.</span></footer>
-  <script>
-    document.getElementById("year").textContent = new Date().getFullYear();
-    (function () {
-      var zone = "";
-      try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (_) {}
-      var path = "";
-      if (zone === "Asia/Kolkata" || zone === "Asia/Calcutta") path = "/in/";
-      else if (zone === "Asia/Dubai") path = "/ae/";
-      else if (zone.indexOf("America/") === 0) path = "/us/";
-      else if (zone.indexOf("Europe/") === 0) path = "/eu/";
-      if (path) {
-        document.getElementById("region-status").textContent = "Your browser's regional time zone suggests " + path.replaceAll("/", "").toUpperCase() + ". Opening the regional site…";
-        window.setTimeout(function () { window.location.replace(path); }, 1100);
-      } else {
-        document.getElementById("region-status").textContent = "Choose your region above. You can change regions at any time.";
-      }
-    })();
-  </script>
+  <script>document.getElementById("year").textContent = new Date().getFullYear();</script>
 </body>
 </html>

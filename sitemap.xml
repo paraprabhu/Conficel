@@ -1,18 +1,44 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://conficel.com/</loc>
+    <xhtml:link rel="alternate" hreflang="en-IN" href="https://conficel.com/in/"/>
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://conficel.com/us/"/>
+    <xhtml:link rel="alternate" hreflang="en-150" href="https://conficel.com/eu/"/>
+    <xhtml:link rel="alternate" hreflang="en-AE" href="https://conficel.com/ae/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://conficel.com/"/>
   </url>
-  <url>
+    <url>
     <loc>https://conficel.com/in/</loc>
+    <xhtml:link rel="alternate" hreflang="en-IN" href="https://conficel.com/in/"/>
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://conficel.com/us/"/>
+    <xhtml:link rel="alternate" hreflang="en-150" href="https://conficel.com/eu/"/>
+    <xhtml:link rel="alternate" hreflang="en-AE" href="https://conficel.com/ae/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://conficel.com/"/>
   </url>
   <url>
     <loc>https://conficel.com/us/</loc>
+    <xhtml:link rel="alternate" hreflang="en-IN" href="https://conficel.com/in/"/>
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://conficel.com/us/"/>
+    <xhtml:link rel="alternate" hreflang="en-150" href="https://conficel.com/eu/"/>
+    <xhtml:link rel="alternate" hreflang="en-AE" href="https://conficel.com/ae/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://conficel.com/"/>
   </url>
   <url>
     <loc>https://conficel.com/eu/</loc>
+    <xhtml:link rel="alternate" hreflang="en-IN" href="https://conficel.com/in/"/>
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://conficel.com/us/"/>
+    <xhtml:link rel="alternate" hreflang="en-150" href="https://conficel.com/eu/"/>
+    <xhtml:link rel="alternate" hreflang="en-AE" href="https://conficel.com/ae/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://conficel.com/"/>
   </url>
   <url>
     <loc>https://conficel.com/ae/</loc>
+    <xhtml:link rel="alternate" hreflang="en-IN" href="https://conficel.com/in/"/>
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://conficel.com/us/"/>
+    <xhtml:link rel="alternate" hreflang="en-150" href="https://conficel.com/eu/"/>
+    <xhtml:link rel="alternate" hreflang="en-AE" href="https://conficel.com/ae/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://conficel.com/"/>
   </url>
 </urlset>
