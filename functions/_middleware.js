@@ -1,12 +1,31 @@
 export async function onRequest(context) {
   const url = new URL(context.request.url);
 
-  // India is ConfiCel's default market. Keep regional pages directly accessible
-  // while sending root-domain visitors and crawlers to the India experience.
+  // Route only the root URL by Cloudflare's country code. Direct regional URLs
+  // (/in/, /us/, /eu/, /ae/) are never redirected, so region switching remains stable.
   if (url.pathname === "/" || url.pathname === "/index.html") {
-    const destination = new URL("/in/", url);
+    const country = (context.request.cf && context.request.cf.country) || "IN";
+    const euCountries = new Set([
+      "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR",
+      "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL",
+      "PL", "PT", "RO", "SK", "SI", "ES", "SE",
+      "GB", "CH", "NO", "IS", "LI"
+    ]);
+
+    let region = "/in/";
+    if (country === "US") region = "/us/";
+    else if (country === "AE") region = "/ae/";
+    else if (euCountries.has(country)) region = "/eu/";
+
+    const destination = new URL(region, url);
     destination.search = url.search;
-    return Response.redirect(destination.toString(), 302);
+    return new Response(null, {
+      status: 302,
+      headers: {
+        "Location": destination.toString(),
+        "Cache-Control": "private, no-store, max-age=0"
+      }
+    });
   }
 
   if (url.pathname === "/robots.txt") {
