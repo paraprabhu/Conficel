@@ -5,6 +5,7 @@
     <loc>https://conficel.com/</loc>
     <xhtml:link rel="alternate" hreflang="en-IN" href="https://conficel.com/in/"/>
     <xhtml:link rel="alternate" hreflang="en-US" href="https://conficel.com/us/"/>
+    <xhtml:link rel="alternate" hreflang="en-GB" href="https://conficel.com/uk/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://conficel.com/eu/"/>
     <xhtml:link rel="alternate" hreflang="en-AE" href="https://conficel.com/ae/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://conficel.com/"/>
@@ -13,6 +14,7 @@
     <loc>https://conficel.com/in/</loc>
     <xhtml:link rel="alternate" hreflang="en-IN" href="https://conficel.com/in/"/>
     <xhtml:link rel="alternate" hreflang="en-US" href="https://conficel.com/us/"/>
+    <xhtml:link rel="alternate" hreflang="en-GB" href="https://conficel.com/uk/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://conficel.com/eu/"/>
     <xhtml:link rel="alternate" hreflang="en-AE" href="https://conficel.com/ae/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://conficel.com/"/>
@@ -21,6 +23,16 @@
     <loc>https://conficel.com/us/</loc>
     <xhtml:link rel="alternate" hreflang="en-IN" href="https://conficel.com/in/"/>
     <xhtml:link rel="alternate" hreflang="en-US" href="https://conficel.com/us/"/>
+    <xhtml:link rel="alternate" hreflang="en-GB" href="https://conficel.com/uk/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://conficel.com/eu/"/>
+    <xhtml:link rel="alternate" hreflang="en-AE" href="https://conficel.com/ae/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://conficel.com/"/>
+  </url>
+  <url>
+    <loc>https://conficel.com/uk/</loc>
+    <xhtml:link rel="alternate" hreflang="en-IN" href="https://conficel.com/in/"/>
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://conficel.com/us/"/>
+    <xhtml:link rel="alternate" hreflang="en-GB" href="https://conficel.com/uk/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://conficel.com/eu/"/>
     <xhtml:link rel="alternate" hreflang="en-AE" href="https://conficel.com/ae/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://conficel.com/"/>
@@ -29,6 +41,7 @@
     <loc>https://conficel.com/eu/</loc>
     <xhtml:link rel="alternate" hreflang="en-IN" href="https://conficel.com/in/"/>
     <xhtml:link rel="alternate" hreflang="en-US" href="https://conficel.com/us/"/>
+    <xhtml:link rel="alternate" hreflang="en-GB" href="https://conficel.com/uk/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://conficel.com/eu/"/>
     <xhtml:link rel="alternate" hreflang="en-AE" href="https://conficel.com/ae/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://conficel.com/"/>
@@ -37,6 +50,7 @@
     <loc>https://conficel.com/ae/</loc>
     <xhtml:link rel="alternate" hreflang="en-IN" href="https://conficel.com/in/"/>
     <xhtml:link rel="alternate" hreflang="en-US" href="https://conficel.com/us/"/>
+    <xhtml:link rel="alternate" hreflang="en-GB" href="https://conficel.com/uk/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://conficel.com/eu/"/>
     <xhtml:link rel="alternate" hreflang="en-AE" href="https://conficel.com/ae/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://conficel.com/"/>
