@@ -16,11 +16,13 @@ export async function onRequest(context) {
       "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR",
       "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL",
       "PL", "PT", "RO", "SK", "SI", "ES", "SE",
-      "GB", "CH", "NO", "IS", "LI"
+      "CH", "NO", "IS", "LI"
     ]);
 
     let region = "/in/";
-    if (country === "US") {
+    if (country === "GB") {
+      region = "/uk/";
+    } else if (country === "US") {
       region = "/us/";
     } else if (country === "AE") {
       region = "/ae/";
@@ -63,12 +65,14 @@ export async function onRequest(context) {
       "https://conficel.com/",
       "https://conficel.com/in/",
       "https://conficel.com/us/",
+      "https://conficel.com/uk/",
       "https://conficel.com/eu/",
       "https://conficel.com/ae/"
     ];
     const alternates = [
       ["en-IN", "https://conficel.com/in/"],
       ["en-US", "https://conficel.com/us/"],
+      ["en-GB", "https://conficel.com/uk/"],
       ["en", "https://conficel.com/eu/"],
       ["en-AE", "https://conficel.com/ae/"],
       ["x-default", "https://conficel.com/"]
