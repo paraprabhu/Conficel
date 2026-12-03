@@ -1,9 +1,16 @@
 export async function onRequest(context) {
   const url = new URL(context.request.url);
 
-  // Geo-route only the root entry point. Keep explicit regional URLs stable
-  // so visitors and search engines can access each market directly.
+  // Search crawlers should see the neutral root page and its canonical/hreflang
+  // metadata. Human visitors are geo-routed to their regional experience.
   if (url.pathname === "/" || url.pathname === "/index.html") {
+    const userAgent = context.request.headers.get("user-agent") || "";
+    const isCrawler = /Googlebot|Google-InspectionTool|Bingbot|DuckDuckBot|Baiduspider|YandexBot|Applebot|facebookexternalhit|Twitterbot|LinkedInBot|Slackbot/i.test(userAgent);
+
+    if (isCrawler) {
+      return context.next();
+    }
+
     const country = (context.request.cf && context.request.cf.country) || "IN";
     const europeCountries = new Set([
       "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR",
