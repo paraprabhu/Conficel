@@ -12,8 +12,10 @@ export async function onRequest(context) {
       "GB", "CH", "NO", "IS", "LI"
     ]);
 
-    let region = "/in/";
-    if (country === "US") region = "/us/";
+    // USA is the default for visitors from unsupported or unknown countries.
+    let region = "/us/";
+    if (country === "IN") region = "/in/";
+    else if (country === "US") region = "/us/";
     else if (country === "AE") region = "/ae/";
     else if (euCountries.has(country)) region = "/eu/";
 
