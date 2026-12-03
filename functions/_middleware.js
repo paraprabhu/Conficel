@@ -1,8 +1,38 @@
 export async function onRequest(context) {
   const url = new URL(context.request.url);
 
-  // Keep the root homepage stable and crawlable. Visitors choose their region
-  // from the selector; regional URLs remain independently accessible.
+  // Geo-route only the root entry point. Keep explicit regional URLs stable
+  // so visitors and search engines can access each market directly.
+  if (url.pathname === "/" || url.pathname === "/index.html") {
+    const country = (context.request.cf && context.request.cf.country) || "IN";
+    const europeCountries = new Set([
+      "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR",
+      "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL",
+      "PL", "PT", "RO", "SK", "SI", "ES", "SE",
+      "GB", "CH", "NO", "IS", "LI"
+    ]);
+
+    let region = "/in/";
+    if (country === "US") {
+      region = "/us/";
+    } else if (country === "AE") {
+      region = "/ae/";
+    } else if (europeCountries.has(country)) {
+      region = "/eu/";
+    }
+
+    const destination = new URL(region, url);
+    destination.search = url.search;
+
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: destination.toString(),
+        "Cache-Control": "private, no-store, max-age=0"
+      }
+    });
+  }
+
   if (url.pathname === "/robots.txt") {
     const body = [
       "User-agent: *",
