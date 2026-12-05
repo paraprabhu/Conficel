@@ -551,6 +551,7 @@
     if (note) note.textContent = detectedLabel === 'Cheque' ? 'Review and edit every cheque value before downloading.' : detectedLabel === 'Quotation' ? 'Quotation review: verify quote references, validity, options, line items, discounts, charges, taxes and commercial terms before export.' : detectedLabel === 'Purchase Order' ? 'Purchase order review: verify order references, supplier and buyer details, line items, delivery requirements and totals before export.' : 'Review your ' + detectedLabel.toLowerCase() + ' details, line items, taxes and totals before export.';
     downloadButton.textContent = 'Download Excel workbook (.xlsx) ↓';
     setNotice('OpenAI extraction completed across ' + pageCount + ' page(s). Check identifiers, amounts, VAT, cheque digits and all editable fields before using the workbook.');
+    if (currentMode === 'invoice') document.dispatchEvent(new CustomEvent('conficel:invoice-extracted', {detail:{document:JSON.parse(JSON.stringify(extractedDocument))}}));
   }
 
   async function countDocumentPages(blob) {

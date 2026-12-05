@@ -49,6 +49,7 @@
         </div>
         <button class="button button-primary auth-edit-profile-button" id="auth-edit-profile" type="button">Edit profile</button>
         <button class="button button-primary" id="open-account-billing" type="button">My Account · Billing &amp; Usage</button>
+        <div class="quickbooks-account-link"><button class="button button-outline" id="quickbooks-connect-button" type="button">Connect QuickBooks</button><p id="quickbooks-connection-status" role="status" aria-live="polite">Checking QuickBooks connection…</p></div>
         <button class="button button-outline" id="auth-resend" type="button" hidden>Resend verification email</button>
         <button class="button button-outline auth-signout-button" id="auth-signout" type="button">Sign out</button>
       </div>
@@ -325,6 +326,7 @@
   <script src="../account.js?v=20261126-3"></script>
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <script src="../payments.js"></script>
+  <script src="../quickbooks.js?v=20261205-1"></script>
   <script src="../app.js"></script>
 <script>if(window.lucide){window.lucide.createIcons();}</script>
 </body>
