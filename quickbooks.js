@@ -9,6 +9,7 @@
   let vendorRecords = [];
   let purchaseOrderRecords = [];
   let billRecords = [];
+  let activeRealmId = null;
   let latestInvoice = null;
   let matchPanel = null;
   let purchaseOrdersButton = null;
@@ -28,6 +29,7 @@
     vendorRecords = [];
     purchaseOrderRecords = [];
     billRecords = [];
+    activeRealmId = null;
     latestInvoice = null;
     [companyButton, vendorsButton, vendorsPanel, purchaseOrdersButton,
       purchaseOrdersPanel, billsButton, billsPanel, matchPanel].forEach(element => {
@@ -70,6 +72,7 @@
       if (!response.ok) throw new Error(result.error || 'Could not check QuickBooks status.');
       if (result.connected) {
         const connection = result.connections?.[0];
+        activeRealmId = connection?.realm_id || null;
         setStatus('QuickBooks sandbox connection is active · Company ID ' + (connection?.realm_id || ''));
         button.textContent = 'QuickBooks connected';
         button.disabled = true;
@@ -308,7 +311,7 @@
       note.style.cssText = 'font-size:11px;color:#92400e;margin:4px 0;';
       section.append(note);
       matchPanel.append(section);
-      return;
+      return {passed:0, exceptions:1};
     }
 
     let passed = 0;
@@ -371,7 +374,7 @@
           method:'POST',
           headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
           body:JSON.stringify({
-            realm_id: po.realm_id || null,
+            realm_id: activeRealmId,
             po_id: po.id,
             vendor_id: vendor.id,
             invoice: {
@@ -392,7 +395,7 @@
           const refresh = await fetch('/api/quickbooks/refresh', {
             method:'POST',
             headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
-            body:JSON.stringify({realm_id: window.quickbooksRealmId || ''}),
+            body:JSON.stringify({realm_id: activeRealmId || ''}),
             cache:'no-store'
           });
           const refreshed = await refresh.json().catch(() => ({}));
