@@ -72,3 +72,17 @@ export async function onRequestGet({request, env}) {
   });
   return new Response(null,{status:302,headers});
 }
+
+export async function onRequestPost({request, env}) {
+  const redirectResponse = await onRequestGet({request, env});
+  if (redirectResponse.status !== 302) return redirectResponse;
+  const headers = new Headers({
+    "content-type":"application/json; charset=utf-8",
+    "cache-control":"no-store"
+  });
+  const cookie = redirectResponse.headers.get("set-cookie");
+  if (cookie) headers.set("set-cookie", cookie);
+  return new Response(JSON.stringify({
+    authorization_url:redirectResponse.headers.get("location")
+  }), {status:200,headers});
+}
