@@ -12,13 +12,13 @@ This branch adds an isolated QuickBooks Online OAuth foundation. It does not mod
 
 `https://conficel.com/api/quickbooks/callback`
 
-Register this exact URI under Intuit Developer → Settings → Redirect URIs → Development. Do not register it under Production yet. Keep the existing Intuit OAuth Playground URI.
+The callback uses this fixed URI in both the authorization request and token exchange. Register this exact URI under Intuit Developer → Settings → Redirect URIs → Development. Do not register it under Production yet. Keep the existing Intuit OAuth Playground URI.
 
 ## Required Cloudflare Pages Production secrets
 
 The existing `INTUIT_CLIENT_ID` and `INTUIT_CLIENT_SECRET` must contain Intuit **Development** credentials for sandbox testing.
 
-Add `INTUIT_TOKEN_ENCRYPTION_KEY` as a Secret. Generate a fresh 32-byte random key locally and Base64-encode it. Do not commit it, put it in source code, or send it in chat. The callback requires exactly 32 decoded bytes.
+Add `INTUIT_TOKEN_ENCRYPTION_KEY` as a Secret. Generate a fresh 32-byte random key locally and Base64-encode it. Do not commit it, put it in source code, or send it in chat. The secret must decode to exactly 32 bytes. The Functions derive separate HMAC state-signing and AES-GCM token-encryption keys from it using HKDF-SHA-256 with distinct context labels.
 
 Existing Supabase bindings used by the project are also required:
 - `SUPABASE_URL`
@@ -34,7 +34,8 @@ Review and apply `supabase/migrations/202612050001_quickbooks_connections.sql` o
 - Accounting scope only: `com.intuit.quickbooks.accounting`.
 - Development/sandbox only. No payments scope and no production Intuit credentials.
 - Tokens are encrypted server-side using AES-256-GCM before storage.
-- State is signed and checked, cookie is HttpOnly/Secure/SameSite=Lax, and OAuth callback is server-side.
+- State is signed with a dedicated HKDF-derived HMAC key and checked against the HttpOnly/Secure/SameSite=Lax cookie; the callback is server-side.
+- The callback URI is fixed to `https://conficel.com/api/quickbooks/callback` to prevent host-derived redirect URI mismatches.
 - No QuickBooks API data sync or Bill creation is included yet.
 - Do not deploy or enable for customers until the redirect URI, encryption secret, database migration, sandbox authorization, token refresh, and tenant isolation have been tested.
 
