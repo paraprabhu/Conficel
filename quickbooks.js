@@ -328,9 +328,10 @@
         const poQty = candidate.quantity;
         const invoiceRate = amountValue(line.unitRate ?? line.unitPrice);
         const poRate = candidate.unit_price;
-        if (invoiceQty !== null && poQty !== null && Math.abs(invoiceQty - poQty) > 0.0001) checks.push('quantity differs');
+        if (invoiceQty !== null && poQty !== null && invoiceQty - poQty > 0.0001) checks.push('invoice quantity exceeds total PO quantity');
         if (invoiceRate !== null && poRate !== null && Math.abs(invoiceRate - poRate) > 0.01) checks.push('unit price differs');
         if (invoiceQty === null || invoiceRate === null || poQty === null || poRate === null) checks.push('quantity/rate needs review');
+        if (invoiceQty !== null && poQty !== null && invoiceQty < poQty && invoiceQty > 0) checks.push('partial quantity: remaining PO quantity must be checked against earlier bills');
       }
       const ok = !!candidate && checks.length === 0;
       if (ok) passed++; else exceptions++;
