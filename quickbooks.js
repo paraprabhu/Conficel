@@ -531,9 +531,17 @@
       const total = amountValue(invoice.invoiceTotal ?? invoice.grandTotal ?? invoice.total);
       const subtotal = amountValue(invoice.subtotal);
       const tax = amountValue(invoice.taxDue ?? 0);
-      if (result && result.exceptions === 0 && total !== null && subtotal !== null && tax !== null &&
+      const eligible = !!(result && result.exceptions === 0 && total !== null && subtotal !== null && tax !== null &&
           Math.abs(total - Number(po.total_amount || 0)) <= 0.02 &&
-          Math.abs(subtotal - Number(po.total_amount || 0)) <= 0.02 && Math.abs(tax) <= 0.01) {
+          Math.abs(subtotal - Number(po.total_amount || 0)) <= 0.02 && Math.abs(tax) <= 0.01);
+      document.dispatchEvent(new CustomEvent('conficel:quickbooks-po-match', {detail:{
+        poNumber:po.doc_number || po.id,
+        matched:eligible,
+        manuallySelected:!invoicePoNumber || normalizeMatchText(invoicePoNumber) !== normalizeMatchText(po.doc_number),
+        reason:eligible ? 'QuickBooks supplier, PO lines, quantities, unit prices and invoice totals passed the Sandbox checks.' :
+          'QuickBooks PO selected, but one or more line, quantity, price, subtotal, total or tax checks failed.'
+      }}));
+      if (eligible) {
         createDraftBill(invoice, {...po, realm_id: window.quickbooksRealmId}, chosen.vendor);
       } else {
         const warning = document.createElement('p');
