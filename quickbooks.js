@@ -3,6 +3,8 @@
   const status = document.getElementById('quickbooks-connection-status');
   if (!button || !status || !window.conficelSupabase) return;
 
+  let companyButton = null;
+
   const setStatus = (message, isError=false) => {
     status.textContent = message;
     status.classList.toggle('error', isError);
@@ -26,9 +28,17 @@
       if (!response.ok) throw new Error(result.error || 'Could not check QuickBooks status.');
       if (result.connected) {
         const connection = result.connections?.[0];
-        setStatus('Connected to QuickBooks Online · Sandbox company ' + (connection?.realm_id || ''));
+        setStatus('QuickBooks sandbox connection is active · Company ID ' + (connection?.realm_id || ''));
         button.textContent = 'QuickBooks connected';
         button.disabled = true;
+        if (!companyButton) {
+          companyButton = document.createElement('button');
+          companyButton.type = 'button';
+          companyButton.className = 'button button-outline';
+          companyButton.textContent = 'Test QuickBooks connection';
+          button.insertAdjacentElement('afterend', companyButton);
+          companyButton.addEventListener('click', () => loadCompanyInfo(connection?.realm_id));
+        }
       } else {
         setStatus('Not connected. Connect your QuickBooks Online sandbox to continue.');
         button.textContent = 'Connect QuickBooks';
@@ -38,6 +48,48 @@
       setStatus(error.message || 'Could not check QuickBooks connection.', true);
       button.textContent = 'Connect QuickBooks';
       button.disabled = false;
+    }
+  }
+
+  async function loadCompanyInfo(realmId) {
+    if (!realmId || !companyButton) return;
+    companyButton.disabled = true;
+    companyButton.textContent = 'Checking QuickBooks…';
+    setStatus('Retrieving sandbox company information…');
+    try {
+      const session = await getSession();
+      const requestCompany = () => fetch('/api/quickbooks/company-info?realm_id=' + encodeURIComponent(realmId), {
+        headers:{authorization:'Bearer '+session.access_token},
+        cache:'no-store'
+      });
+      let response = await requestCompany();
+      let result = await response.json().catch(() => ({}));
+      if (response.status === 409 && result.code === 'refresh_required') {
+        setStatus('Refreshing the secure QuickBooks session…');
+        const refresh = await fetch('/api/quickbooks/refresh', {
+          method:'POST',
+          headers:{
+            authorization:'Bearer '+session.access_token,
+            'content-type':'application/json'
+          },
+          body:JSON.stringify({realm_id:realmId}),
+          cache:'no-store'
+        });
+        const refreshResult = await refresh.json().catch(() => ({}));
+        if (!refresh.ok) throw new Error(refreshResult.error || 'Could not refresh the QuickBooks session.');
+        response = await requestCompany();
+        result = await response.json().catch(() => ({}));
+      }
+      if (!response.ok || !result.company) throw new Error(result.error || 'Could not retrieve QuickBooks company information.');
+      const company = result.company;
+      const details = [company.name, company.country, company.currency].filter(Boolean).join(' · ');
+      setStatus('QuickBooks API test successful: ' + (details || 'Company information retrieved.'));
+      companyButton.textContent = 'Refresh company info';
+    } catch (error) {
+      setStatus(error.message || 'QuickBooks company information test failed.', true);
+      companyButton.textContent = 'Retry company info test';
+    } finally {
+      companyButton.disabled = false;
     }
   }
 
