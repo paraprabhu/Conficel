@@ -47,6 +47,22 @@ function cookieValue(request,name) {
   const part=raw.split(";").map(x=>x.trim()).find(x=>x.startsWith(name+"="));
   return part ? part.slice(name.length+1) : "";
 }
+async function safeReturnPath(state,cookieState,secret) {
+  const allowed = new Set(["/in/","/uk/","/us/","/eu/","/ae/"]);
+  if (!state || state !== cookieState || state.split(".").length !== 2) return "/in/";
+  const [payload,signature] = state.split(".");
+  try {
+    const hmac = await importHmac(secret);
+    const signatureBytes = fromBase64(signature.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-signature.length%4)%4));
+    const valid = await crypto.subtle.verify("HMAC",hmac,signatureBytes,new TextEncoder().encode(payload));
+    if (!valid) return "/in/";
+    const data = JSON.parse(decodeBase64url(payload));
+    if (!Number.isFinite(data.exp) || data.exp < Date.now() || !allowed.has(data.returnPath)) return "/in/";
+    return data.returnPath;
+  } catch {
+    return "/in/";
+  }
+}
 function redirect(path, callbackUri) {
   return new Response(null,{status:303,headers:{
     location:new URL(path,callbackUri).toString(),
@@ -63,7 +79,10 @@ export async function onRequestGet({request,env}) {
   const state=url.searchParams.get("state")||"";
   const realmId=url.searchParams.get("realmId")||"";
   const oauthError=url.searchParams.get("error");
-  if(oauthError) return redirect("/in/?quickbooks=cancelled",callbackUri);
+  if(oauthError) {
+    const returnPath = await safeReturnPath(state,cookieValue(request,"qb_oauth_state"),env.INTUIT_TOKEN_ENCRYPTION_KEY||"");
+    return redirect(returnPath+"?quickbooks=cancelled",callbackUri);
+  }
   if(!env.INTUIT_CLIENT_ID||!env.INTUIT_CLIENT_SECRET||!env.INTUIT_TOKEN_ENCRYPTION_KEY||
      !env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY) {
     return json({error:"QuickBooks callback is not configured on the server."},503);
