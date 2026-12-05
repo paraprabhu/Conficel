@@ -7,6 +7,7 @@
   let latestInvoice = null;
   let quickBooksReadyForPo = '';
   let quickBooksPoMatch = null;
+  let quickBooksPoSuggestions = null;
   let transferState = 'idle';
 
   const normalize = value => String(value ?? '').toLowerCase()
@@ -151,7 +152,12 @@
         return;
       }
       if (!latestPurchaseOrder) {
-        render('NO PURCHASE ORDER MATCH', false, 'Load QuickBooks purchase orders or upload the related Purchase Order to verify this invoice.', '', 'invoice');
+        if (quickBooksPoSuggestions?.purchaseOrders?.length) {
+          const refs = quickBooksPoSuggestions.purchaseOrders.map(item => '#' + item.poNumber).join(', ');
+          render('PURCHASE ORDER CANDIDATE FOUND', false, 'QuickBooks found ' + quickBooksPoSuggestions.purchaseOrders.length + ' possible PO(s): ' + refs + '. Review the comparison panel below and select Compare selected PO to confirm the match.', '', 'invoice');
+        } else {
+          render('NO PURCHASE ORDER MATCH', false, 'No matching supplier PO has been confirmed yet. Load QuickBooks purchase orders or upload the related Purchase Order to verify this invoice.', '', 'invoice');
+        }
         return;
       }
       const result = compareInvoiceToPo(latestInvoice, latestPurchaseOrder);
@@ -182,7 +188,7 @@
 
   document.addEventListener('conficel:document-cleared', () => {
     latestQuotation = null; latestPurchaseOrder = null; latestInvoice = null;
-    quickBooksReadyForPo = ''; quickBooksPoMatch = null; transferState = 'idle'; host.replaceChildren(); host.hidden = true;
+    quickBooksReadyForPo = ''; quickBooksPoMatch = null; quickBooksPoSuggestions = null; transferState = 'idle'; host.replaceChildren(); host.hidden = true;
   });
 
   document.addEventListener('conficel:document-extracted', event => {
@@ -202,6 +208,12 @@
     transferState = 'idle';
     quickBooksReadyForPo = '';
     quickBooksPoMatch = null;
+    quickBooksPoSuggestions = null;
+    refresh();
+  });
+
+  document.addEventListener('conficel:quickbooks-po-suggestions', event => {
+    quickBooksPoSuggestions = event.detail || null;
     refresh();
   });
 
