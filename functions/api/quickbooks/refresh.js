@@ -19,8 +19,7 @@ async function encryptionKey(secret){
 async function decrypt(value,key){
   const all=fromBase64(value);
   if(all.length<29) throw new Error("Stored token ciphertext is invalid.");
-  const iv=all.slice(0,12),ciphertext=all.slice(12);
-  const clear=await crypto.subtle.decrypt({name:"AES-GCM",iv},key,ciphertext);
+  const clear=await crypto.subtle.decrypt({name:"AES-GCM",iv:all.slice(0,12)},key,all.slice(12));
   return new TextDecoder().decode(clear);
 }
 async function encrypt(value,key){
@@ -36,9 +35,9 @@ export async function onRequestPost({request,env}){
      !env.SUPABASE_URL||!env.SUPABASE_ANON_KEY||!env.SUPABASE_SERVICE_ROLE_KEY){
     return json({error:"QuickBooks token refresh is not configured."},503);
   }
-  const bearer=(request.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
+  const bearer=(request.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];
   if(!bearer) return json({error:"Sign in required."},401);
-  const base=env.SUPABASE_URL.replace(/\/$/,"");
+  const base=env.SUPABASE_URL.replace(/\\/$/,"");
   const auth=await fetch(base+"/auth/v1/user",{
     headers:{apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+bearer}
   });
@@ -52,6 +51,8 @@ export async function onRequestPost({request,env}){
   if(!realmId||realmId.length>128) return json({error:"A valid QuickBooks realm_id is required."},400);
 
   const lockId=crypto.randomUUID();
+  // Fail closed if the worker stops after Intuit rotates the refresh token:
+  // this lease does not expire automatically. A new OAuth authorization resets it.
   const claim=await fetch(base+"/rest/v1/rpc/claim_quickbooks_refresh",{
     method:"POST",
     headers:{
@@ -61,13 +62,13 @@ export async function onRequestPost({request,env}){
     },
     body:JSON.stringify({
       p_user_id:user.id,p_realm_id:realmId,p_lock_id:lockId,
-      p_lock_until:new Date(Date.now()+90_000).toISOString()
+      p_lock_until:"9999-12-31T23:59:59.999Z"
     })
   });
-  if(!claim.ok) return json({error:"Could not acquire the QuickBooks token refresh lock. Apply the latest refresh-lock migration."},503);
+  if(!claim.ok) return json({error:"Could not acquire the QuickBooks token refresh lock. Apply the latest refresh-recovery migration."},503);
   const rows=await claim.json().catch(()=>[]);
   if(!Array.isArray(rows)||rows.length!==1){
-    return json({error:"This QuickBooks connection is being refreshed already, or it does not exist. Please retry shortly."},409);
+    return json({error:"This QuickBooks connection is already refreshing, or requires a fresh QuickBooks authorization. Reconnect the sandbox company before retrying.",code:"reconnect_required"},409);
   }
   const row=rows[0];
   const release=async()=>{
@@ -88,7 +89,9 @@ export async function onRequestPost({request,env}){
     await release();
     return json({error:"This connection is not configured for the Intuit Development environment. Refusing to refresh it with Development credentials."},409);
   }
-
+  if(row.refresh_recovery_required===true){
+    return json({error:"This QuickBooks connection requires a fresh OAuth authorization before it can be used again.",code:"reconnect_required"},409);
+  }
   if(row.refresh_token_expires_at&&Date.parse(row.refresh_token_expires_at)<=Date.now()){
     await release();
     return json({error:"The QuickBooks refresh token has expired. Please reconnect the QuickBooks company."},401);
@@ -130,6 +133,7 @@ export async function onRequestPost({request,env}){
       token_type:tokens.token_type||"bearer",
       refresh_lock_id:null,
       refresh_lock_until:null,
+      refresh_recovery_required:false,
       updated_at:new Date().toISOString()
     };
     if(tokens.x_refresh_token_expires_in){
@@ -139,9 +143,6 @@ export async function onRequestPost({request,env}){
       "&user_id=eq."+encodeURIComponent(user.id)+"&refresh_lock_id=eq."+encodeURIComponent(lockId);
     let saved=false;
     let saveFailure="Supabase did not confirm the updated connection.";
-    // Intuit may rotate the refresh token as soon as it responds. Retry transient
-    // database/network failures while retaining the refresh lease and never reuse
-    // the old stored token in a second Intuit refresh request.
     for(let attempt=0;attempt<3;attempt++){
       try{
         const response=await fetch(saveUrl,{
@@ -166,12 +167,24 @@ export async function onRequestPost({request,env}){
       if(attempt<2) await new Promise(resolve=>setTimeout(resolve,250*(2**attempt)));
     }
     if(!saved){
-      // Keep the lease in place. Once it expires, an operator must inspect the
-      // connection and recover/re-authorize it before another refresh is attempted.
-      return json({error:"Intuit rotated the token, but ConfiCel could not save the new credentials after three attempts. Do not retry refresh; reconnect may be required.",recovery:"The refresh lease was retained. An operator must inspect the connection securely before retrying.",details:saveFailure},503);
+      // Keep the non-expiring lease: never let a later request reuse the old token.
+      // An explicit new OAuth authorization is the recovery path.
+      await fetch(base+"/rest/v1/quickbooks_connections?id=eq."+encodeURIComponent(row.id)+
+        "&user_id=eq."+encodeURIComponent(user.id)+"&refresh_lock_id=eq."+encodeURIComponent(lockId),{
+        method:"PATCH",
+        headers:{
+          apikey:env.SUPABASE_SERVICE_ROLE_KEY,
+          authorization:"Bearer "+env.SUPABASE_SERVICE_ROLE_KEY,
+          "content-type":"application/json",
+          Prefer:"return=minimal"
+        },
+        body:JSON.stringify({refresh_recovery_required:true,updated_at:new Date().toISOString()})
+      }).catch(()=>{});
+      return json({error:"Intuit may have rotated the refresh token, but ConfiCel could not save the new credentials. Automatic refresh has been blocked. A fresh QuickBooks authorization is required.",code:"reconnect_required",details:saveFailure},503);
     }
   }catch{
-    return json({error:"The refreshed QuickBooks credentials could not be encrypted and saved. Reconnection may be required."},503);
+    // The lock remains in place if encryption or persistence fails after rotation.
+    return json({error:"The refreshed QuickBooks credentials could not be encrypted and saved. Automatic refresh is blocked; reconnect the QuickBooks company.",code:"reconnect_required"},503);
   }
 
   return json({success:true,realm_id:row.realm_id,access_token_expires_at:accessTokenExpiresAt});
