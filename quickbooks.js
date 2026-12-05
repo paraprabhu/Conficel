@@ -4,6 +4,7 @@
   if (!button || !status || !window.conficelSupabase) return;
 
   let companyButton = null;
+  let vendorsButton = null;
 
   const setStatus = (message, isError=false) => {
     status.textContent = message;
@@ -38,6 +39,14 @@
           companyButton.textContent = 'Test QuickBooks connection';
           button.insertAdjacentElement('afterend', companyButton);
           companyButton.addEventListener('click', () => loadCompanyInfo(connection?.realm_id));
+        }
+        if (!vendorsButton) {
+          vendorsButton = document.createElement('button');
+          vendorsButton.type = 'button';
+          vendorsButton.className = 'button button-outline';
+          vendorsButton.textContent = 'Load supplier records';
+          companyButton.insertAdjacentElement('afterend', vendorsButton);
+          vendorsButton.addEventListener('click', () => loadVendors(connection?.realm_id));
         }
       } else {
         setStatus('Not connected. Connect your QuickBooks Online sandbox to continue.');
@@ -90,6 +99,48 @@
       companyButton.textContent = 'Retry company info test';
     } finally {
       companyButton.disabled = false;
+    }
+  }
+
+  async function loadVendors(realmId) {
+    if (!realmId || !vendorsButton) return;
+    vendorsButton.disabled = true;
+    vendorsButton.textContent = 'Loading suppliers…';
+    setStatus('Reading supplier records from your QuickBooks sandbox…');
+    try {
+      const session = await getSession();
+      const requestVendors = () => fetch('/api/quickbooks/vendors?realm_id=' + encodeURIComponent(realmId) + '&start=1', {
+        headers:{authorization:'Bearer '+session.access_token},
+        cache:'no-store'
+      });
+      let response = await requestVendors();
+      let result = await response.json().catch(() => ({}));
+      if (response.status === 409 && result.code === 'refresh_required') {
+        setStatus('Refreshing the secure QuickBooks session…');
+        const refresh = await fetch('/api/quickbooks/refresh', {
+          method:'POST',
+          headers:{
+            authorization:'Bearer '+session.access_token,
+            'content-type':'application/json'
+          },
+          body:JSON.stringify({realm_id:realmId}),
+          cache:'no-store'
+        });
+        const refreshResult = await refresh.json().catch(() => ({}));
+        if (!refresh.ok) throw new Error(refreshResult.error || 'Could not refresh the QuickBooks session.');
+        response = await requestVendors();
+        result = await response.json().catch(() => ({}));
+      }
+      if (!response.ok || !Array.isArray(result.vendors)) throw new Error(result.error || 'Could not retrieve supplier records.');
+      const names = result.vendors.slice(0, 5).map(v => v.display_name).filter(Boolean);
+      const preview = names.length ? ' Examples: ' + names.join(', ') + (result.count > 5 ? '…' : '') : '';
+      setStatus('QuickBooks supplier query successful: ' + result.count + ' supplier(s) on this page.' + preview);
+      vendorsButton.textContent = result.has_more ? 'Refresh first 100 suppliers' : 'Refresh supplier records';
+    } catch (error) {
+      setStatus(error.message || 'Supplier lookup failed.', true);
+      vendorsButton.textContent = 'Retry supplier lookup';
+    } finally {
+      vendorsButton.disabled = false;
     }
   }
 
