@@ -135,22 +135,40 @@ export async function onRequestPost({request,env}){
     if(tokens.x_refresh_token_expires_in){
       update.refresh_token_expires_at=new Date(Date.now()+Number(tokens.x_refresh_token_expires_in)*1000).toISOString();
     }
-    const saved=await fetch(base+"/rest/v1/quickbooks_connections?id=eq."+encodeURIComponent(row.id)+
-      "&user_id=eq."+encodeURIComponent(user.id)+"&refresh_lock_id=eq."+encodeURIComponent(lockId),{
-      method:"PATCH",
-      headers:{
-        apikey:env.SUPABASE_SERVICE_ROLE_KEY,
-        authorization:"Bearer "+env.SUPABASE_SERVICE_ROLE_KEY,
-        "content-type":"application/json",
-        Prefer:"return=representation"
-      },
-      body:JSON.stringify(update)
-    });
-    const savedRows=await saved.json().catch(()=>[]);
-    if(!saved.ok||!Array.isArray(savedRows)||savedRows.length!==1){
-      // Intuit may already have rotated the refresh token. Do not clear the lease:
-      // avoid a second refresh attempt using the now-stale stored token.
-      return json({error:"Intuit rotated the token, but ConfiCel could not confirm that the new credentials were saved. Do not retry repeatedly; reconnect may be required.",recovery:"Check the connection record securely before attempting another refresh."},503);
+    const saveUrl=base+"/rest/v1/quickbooks_connections?id=eq."+encodeURIComponent(row.id)+
+      "&user_id=eq."+encodeURIComponent(user.id)+"&refresh_lock_id=eq."+encodeURIComponent(lockId);
+    let saved=false;
+    let saveFailure="Supabase did not confirm the updated connection.";
+    // Intuit may rotate the refresh token as soon as it responds. Retry transient
+    // database/network failures while retaining the refresh lease and never reuse
+    // the old stored token in a second Intuit refresh request.
+    for(let attempt=0;attempt<3;attempt++){
+      try{
+        const response=await fetch(saveUrl,{
+          method:"PATCH",
+          headers:{
+            apikey:env.SUPABASE_SERVICE_ROLE_KEY,
+            authorization:"Bearer "+env.SUPABASE_SERVICE_ROLE_KEY,
+            "content-type":"application/json",
+            Prefer:"return=representation"
+          },
+          body:JSON.stringify(update)
+        });
+        const savedRows=await response.json().catch(()=>[]);
+        if(response.ok&&Array.isArray(savedRows)&&savedRows.length===1){
+          saved=true;
+          break;
+        }
+        saveFailure="Supabase returned HTTP "+response.status+" or did not update exactly one connection.";
+      }catch{
+        saveFailure="A network error occurred while saving the rotated credentials.";
+      }
+      if(attempt<2) await new Promise(resolve=>setTimeout(resolve,250*(2**attempt)));
+    }
+    if(!saved){
+      // Keep the lease in place. Once it expires, an operator must inspect the
+      // connection and recover/re-authorize it before another refresh is attempted.
+      return json({error:"Intuit rotated the token, but ConfiCel could not save the new credentials after three attempts. Do not retry refresh; reconnect may be required.",recovery:"The refresh lease was retained. An operator must inspect the connection securely before retrying.",details:saveFailure},503);
     }
   }catch{
     return json({error:"The refreshed QuickBooks credentials could not be encrypted and saved. Reconnection may be required."},503);
