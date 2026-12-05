@@ -106,6 +106,7 @@
     setNotice('Choose a PDF, JPG, PNG or WEBP document to extract.');
   });
   function clearCurrentDocument() {
+    document.dispatchEvent(new CustomEvent('conficel:document-cleared'));
     resetProgress();
     file = null;
     extractedRows = [];
