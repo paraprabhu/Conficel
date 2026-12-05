@@ -148,7 +148,9 @@
         }
         if (!matchPanel) {
           matchPanel = createRecordsPanel('Invoice to QuickBooks matching');
-          billsPanel.insertAdjacentElement('afterend', matchPanel);
+          const extractionMatchStatus = document.getElementById('document-match-status');
+          if (extractionMatchStatus) extractionMatchStatus.insertAdjacentElement('afterend', matchPanel);
+          else billsPanel.insertAdjacentElement('afterend', matchPanel);
         }
         if (latestInvoice) renderInvoiceMatches(latestInvoice);
         if (activeRealmId) autoLoadQuickBooksRecords(activeRealmId);
@@ -507,6 +509,10 @@
       (normalizeMatchText(record.vendor_name).length > 0 && (normalizeMatchText(record.vendor_name).includes(target) || target.includes(normalizeMatchText(record.vendor_name))));
     const poMatches = chosen ? purchaseOrderRecords.filter(relevant) : [];
     const billMatches = chosen ? billRecords.filter(relevant) : [];
+    document.dispatchEvent(new CustomEvent('conficel:quickbooks-po-suggestions', {detail:{
+      supplier:chosen?.vendor?.display_name || supplierName,
+      purchaseOrders:poMatches.map(po => ({poNumber:po.doc_number || po.id, total:po.total_amount, status:po.status}))
+    }}));
 
     const addSection = (label, records, kind) => {
       const section = document.createElement('div');
