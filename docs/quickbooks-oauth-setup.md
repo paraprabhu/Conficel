@@ -11,9 +11,9 @@ This branch adds an isolated QuickBooks Online OAuth foundation. It does not mod
 
 ## Intuit Development Redirect URI
 
-`https://conficel.com/api/quickbooks/callback`
+`https://conficel.com/api/quickbooks/callback` (Production) or the exact Cloudflare Pages branch-preview URL plus `/api/quickbooks/callback` (Preview).
 
-The callback uses this fixed URI in both the authorization request and token exchange. Register this exact URI under Intuit Developer → Settings → Redirect URIs → Development. Do not register it under Production yet. Keep the existing Intuit OAuth Playground URI.
+Set `INTUIT_REDIRECT_URI` separately in Cloudflare Pages Production and Preview environments. Production should be `https://conficel.com/api/quickbooks/callback`; Preview should be the exact branch-preview origin plus `/api/quickbooks/callback`. Register both exact URLs under Intuit Developer → Settings → Redirect URIs → Development. Keep the existing Intuit OAuth Playground URI. The authorization request and token exchange both use the configured value; the callback rejects non-HTTPS or malformed paths.
 
 ## Required Cloudflare Pages Production secrets
 
