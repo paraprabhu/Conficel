@@ -90,7 +90,19 @@ export async function onRequestGet({request,env}){
       total_amount:Number(v.TotalAmt||0),
       currency:v.CurrencyRef?.name||v.CurrencyRef?.value||"",
       status:v.POStatus||"",
-      memo:v.PrivateNote||""
+      memo:v.PrivateNote||"",
+      lines:(Array.isArray(v.Line)?v.Line:[]).map(line=>({
+        id:String(line.Id||""),
+        line_num:String(line.LineNum||""),
+        description:String(line.Description||""),
+        amount:Number(line.Amount||0),
+        detail_type:String(line.DetailType||""),
+        item_id:String(line.ItemBasedExpenseLineDetail?.ItemRef?.value||""),
+        item_name:String(line.ItemBasedExpenseLineDetail?.ItemRef?.name||""),
+        quantity:line.ItemBasedExpenseLineDetail?.Qty==null?null:Number(line.ItemBasedExpenseLineDetail.Qty),
+        unit_price:line.ItemBasedExpenseLineDetail?.UnitPrice==null?null:Number(line.ItemBasedExpenseLineDetail.UnitPrice),
+        tax_code:String(line.ItemBasedExpenseLineDetail?.TaxCodeRef?.value||"")
+      }))
     }))
   });
 }
