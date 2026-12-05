@@ -416,6 +416,7 @@
       if (!response.ok || !Array.isArray(result.vendors)) throw new Error(result.error || 'Could not retrieve supplier records.');
       vendorRecords = result.vendors;
       renderVendors(result);
+      if (latestInvoice) renderInvoiceMatches(latestInvoice);
       setStatus('QuickBooks supplier query successful: ' + result.count + ' supplier(s) retrieved on this page.');
       vendorsButton.textContent = result.has_more ? 'Refresh first 100 suppliers' : 'Refresh supplier records';
     } catch (error) {
