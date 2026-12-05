@@ -52,7 +52,7 @@
           authorization:'Bearer '+session.access_token,
           'content-type':'application/json'
         },
-        body:'{}',
+        body:JSON.stringify({return_path:window.location.pathname}),
         cache:'no-store'
       });
       const result = await response.json().catch(() => ({}));
