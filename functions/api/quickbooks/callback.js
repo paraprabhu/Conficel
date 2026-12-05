@@ -76,6 +76,26 @@ export async function onRequestGet({request,env}) {
     return json({error:"QuickBooks authorization expired. Please reconnect."},400);
   }
 
+  // Atomically consume the nonce before exchanging the authorization code.
+  // DELETE ... RETURNING makes concurrent/replayed callbacks fail after the first use.
+  const nonceUrl=env.SUPABASE_URL.replace(/\/$/,"")+
+    "/rest/v1/quickbooks_oauth_states?nonce=eq."+encodeURIComponent(stateData.nonce)+
+    "&user_id=eq."+encodeURIComponent(stateData.userId)+
+    "&expires_at=gt."+encodeURIComponent(new Date().toISOString());
+  const nonceResponse=await fetch(nonceUrl,{
+    method:"DELETE",
+    headers:{
+      apikey:env.SUPABASE_SERVICE_ROLE_KEY,
+      authorization:"Bearer "+env.SUPABASE_SERVICE_ROLE_KEY,
+      Prefer:"return=representation"
+    }
+  });
+  if(!nonceResponse.ok) return json({error:"Could not verify the one-time QuickBooks authorization state. Please restart the connection."},503);
+  const consumed=await nonceResponse.json().catch(()=>[]);
+  if(!Array.isArray(consumed)||consumed.length!==1) {
+    return json({error:"This QuickBooks authorization has already been used or has expired. Please reconnect."},400);
+  }
+
   const basic=btoa(env.INTUIT_CLIENT_ID+":"+env.INTUIT_CLIENT_SECRET);
   const tokenResponse=await fetch("https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer",{
     method:"POST",
