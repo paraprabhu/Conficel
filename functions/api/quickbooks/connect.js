@@ -66,7 +66,10 @@ export async function onRequestGet({request, env}) {
   if(!stateRecord.ok) return json({error:"Could not start a secure QuickBooks connection. Apply the latest QuickBooks OAuth database migration and try again."},503);
   const signature = await sign(statePayload,key);
   const state = statePayload+"."+signature;
-  let redirectUri;\n  try { redirectUri = REDIRECT_URI(env); }\n  catch { return json({error:"QuickBooks redirect URI is not configured correctly for this environment."},503); }\n  const params = new URLSearchParams({
+  let redirectUri;
+  try { redirectUri = REDIRECT_URI(env); }
+  catch { return json({error:"QuickBooks redirect URI is not configured correctly for this environment."},503); }
+  const params = new URLSearchParams({
     client_id:env.INTUIT_CLIENT_ID,
     response_type:"code",
     scope:"com.intuit.quickbooks.accounting",
