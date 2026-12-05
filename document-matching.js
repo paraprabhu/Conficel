@@ -6,6 +6,7 @@
   let latestPurchaseOrder = null;
   let latestInvoice = null;
   let quickBooksReadyForPo = '';
+  let quickBooksPoMatch = null;
   let transferState = 'idle';
 
   const normalize = value => String(value ?? '').toLowerCase()
@@ -139,8 +140,18 @@
 
   function refresh() {
     if (latestInvoice) {
+      if (!latestPurchaseOrder && quickBooksPoMatch) {
+        const number = String(quickBooksPoMatch.poNumber || '—');
+        const invoiceRef = normalize(first(latestInvoice, ['purchaseOrderNumber','poNumber','poReference','customerPO']));
+        const referenceConfirmed = quickBooksPoMatch.manuallySelected || (invoiceRef && invoiceRef === normalize(number));
+        const ok = !!quickBooksPoMatch.matched && !!referenceConfirmed;
+        render(ok ? 'INVOICE MATCHED AGAINST PO ' + number : 'NO CONFIRMED PO MATCH',
+          ok, ok ? quickBooksPoMatch.reason : (quickBooksPoMatch.reason || 'The invoice PO reference could not be confirmed against the selected QuickBooks PO.'),
+          number, 'invoice');
+        return;
+      }
       if (!latestPurchaseOrder) {
-        render('NO PURCHASE ORDER MATCH', false, 'Upload the related Purchase Order to verify this invoice.', '', 'invoice');
+        render('NO PURCHASE ORDER MATCH', false, 'Load QuickBooks purchase orders or upload the related Purchase Order to verify this invoice.', '', 'invoice');
         return;
       }
       const result = compareInvoiceToPo(latestInvoice, latestPurchaseOrder);
@@ -171,7 +182,7 @@
 
   document.addEventListener('conficel:document-cleared', () => {
     latestQuotation = null; latestPurchaseOrder = null; latestInvoice = null;
-    quickBooksReadyForPo = ''; transferState = 'idle'; host.replaceChildren(); host.hidden = true;
+    quickBooksReadyForPo = ''; quickBooksPoMatch = null; transferState = 'idle'; host.replaceChildren(); host.hidden = true;
   });
 
   document.addEventListener('conficel:document-extracted', event => {
@@ -190,6 +201,12 @@
     }
     transferState = 'idle';
     quickBooksReadyForPo = '';
+    quickBooksPoMatch = null;
+    refresh();
+  });
+
+  document.addEventListener('conficel:quickbooks-po-match', event => {
+    quickBooksPoMatch = event.detail || null;
     refresh();
   });
 
