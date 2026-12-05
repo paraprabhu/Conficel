@@ -362,10 +362,10 @@
     const action = document.createElement('button');
     action.type = 'button';
     action.className = 'button button-primary';
-    action.textContent = 'Create Draft Bill in QuickBooks Sandbox';
+    action.textContent = 'Create Bill in QuickBooks Sandbox';
     action.style.cssText = 'margin-top:10px;width:100%;';
     action.addEventListener('click', async () => {
-      if (!window.confirm('Create a Draft Bill in the connected QuickBooks SANDBOX for invoice ' + (invoice.invoiceNumber || '') + '? No payment will be made.')) return;
+      if (!window.confirm('Create an OPEN BILL in the connected QuickBooks SANDBOX for invoice ' + (invoice.invoiceNumber || '') + '? No payment will be made.')) return;
       action.disabled = true;
       action.textContent = 'Creating Draft Bill…';
       try {
@@ -404,16 +404,16 @@
           result = await response.json().catch(() => ({}));
         }
         if (!response.ok || !result.ok || !result.bill) throw new Error(result.error || result.message || 'QuickBooks did not confirm the Bill creation.');
-        action.textContent = 'Draft Bill created · #' + result.bill.doc_number;
+        action.textContent = 'Bill created · #' + result.bill.doc_number;
         action.disabled = true;
         const confirmation = document.createElement('p');
         confirmation.style.cssText = 'font-size:11px;color:#15803d;margin:7px 0 0;';
         confirmation.textContent = result.message + ' QuickBooks Bill ID: ' + result.bill.id + ' · Balance: ' + Number(result.bill.balance).toFixed(2);
         action.insertAdjacentElement('afterend', confirmation);
-        setStatus('Draft Bill created in QuickBooks Sandbox. No payment was initiated.');
+        setStatus('Bill created in QuickBooks Sandbox as an open payable. No payment was initiated.');
       } catch (error) {
         action.disabled = false;
-        action.textContent = 'Retry Draft Bill creation';
+        action.textContent = 'Retry Bill creation';
         setStatus(error.message || 'Draft Bill creation failed.', true);
       }
     });
@@ -512,7 +512,7 @@
       } else {
         const warning = document.createElement('p');
         warning.style.cssText = 'font-size:11px;color:#b45309;margin:8px 0;';
-        warning.textContent = 'Draft Bill creation is unavailable: all invoice/PO lines, totals and tax must pass the strict Sandbox checks.';
+        warning.textContent = 'Bill creation is unavailable: all invoice/PO lines, totals and tax must pass the strict Sandbox checks.';
         matchPanel.append(warning);
       }
     };
