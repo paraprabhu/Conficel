@@ -1,10 +1,10 @@
 (() => {
-  const openButton = document.getElementById('open-transfer-settings');
+  const openButtons = document.querySelectorAll('#open-transfer-settings, #open-transfer-settings-review');
   const modal = document.getElementById('transfer-settings-modal');
   const form = document.getElementById('transfer-settings-form');
   const message = document.getElementById('transfer-settings-message');
   const saveButton = document.getElementById('transfer-settings-save');
-  if (!openButton || !modal || !form || !window.conficelSupabase) return;
+  if (!openButtons.length || !modal || !form || !window.conficelSupabase) return;
 
   const defaults = {
     transfer_mode: 'manual',
@@ -43,7 +43,7 @@
     applyPreferences(data || defaults);
   }
 
-  openButton.addEventListener('click', async () => {
+  openButtons.forEach(openButton => openButton.addEventListener('click', async () => {
     modal.hidden = false;
     document.body.classList.add('transfer-settings-open');
     saveButton.disabled = true;
@@ -56,7 +56,7 @@
     } finally {
       saveButton.disabled = false;
     }
-  });
+  }));
 
   modal.querySelectorAll('[data-transfer-close]').forEach(button => button.addEventListener('click', () => {
     modal.hidden = true;
