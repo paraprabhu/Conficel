@@ -367,7 +367,7 @@
     action.addEventListener('click', async () => {
       if (!window.confirm('Create an OPEN BILL in the connected QuickBooks SANDBOX for invoice ' + (invoice.invoiceNumber || '') + '? No payment will be made.')) return;
       action.disabled = true;
-      action.textContent = 'Creating Draft Bill…';
+      action.textContent = 'Creating Bill…';
       try {
         const session = await getSession();
         const send = () => fetch('/api/quickbooks/create-bill', {
@@ -414,7 +414,7 @@
       } catch (error) {
         action.disabled = false;
         action.textContent = 'Retry Bill creation';
-        setStatus(error.message || 'Draft Bill creation failed.', true);
+        setStatus(error.message || 'Bill creation failed.', true);
       }
     });
     matchPanel.append(action);
