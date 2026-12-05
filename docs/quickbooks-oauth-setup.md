@@ -15,13 +15,18 @@ This branch adds an isolated QuickBooks Online OAuth foundation. It does not mod
 
 Set `INTUIT_REDIRECT_URI` separately in Cloudflare Pages Production and Preview environments. Production should be `https://conficel.com/api/quickbooks/callback`; Preview should be the exact branch-preview origin plus `/api/quickbooks/callback`. Register both exact URLs under Intuit Developer → Settings → Redirect URIs → Development. Keep the existing Intuit OAuth Playground URI. The authorization request and token exchange both use the configured value; the callback rejects non-HTTPS or malformed paths.
 
-## Required Cloudflare Pages Production secrets
+## Required Cloudflare Pages environment variables and secrets
 
-The existing `INTUIT_CLIENT_ID` and `INTUIT_CLIENT_SECRET` must contain Intuit **Development** credentials for sandbox testing.
+Configure these in **both** Cloudflare Pages environments, with the redirect URI differing by environment:
 
-Add `INTUIT_TOKEN_ENCRYPTION_KEY` as a Secret. Generate a fresh 32-byte random key locally and Base64-encode it. Do not commit it, put it in source code, or send it in chat. The secret must decode to exactly 32 bytes. The Functions derive separate HMAC state-signing and AES-GCM token-encryption keys from it using HKDF-SHA-256 with distinct context labels.
+- Preview `INTUIT_REDIRECT_URI`: `https://integration-quickbooks-oauth.conficel.pages.dev/api/quickbooks/callback`
+- Production `INTUIT_REDIRECT_URI`: `https://conficel.com/api/quickbooks/callback`
+- `INTUIT_CLIENT_ID` and `INTUIT_CLIENT_SECRET`: Intuit **Development** credentials only while sandbox testing.
+- `INTUIT_TOKEN_ENCRYPTION_KEY`: a strong 32-byte Base64 key stored as a Secret in each environment.
 
-Existing Supabase bindings used by the project are also required:
+ Generate a fresh 32-byte random key locally and Base64-encode it. Do not commit it, put it in source code, or send it in chat. The secret must decode to exactly 32 bytes. The Functions derive separate HMAC state-signing and AES-GCM token-encryption keys from it using HKDF-SHA-256 with distinct context labels.
+
+Existing Supabase bindings must also be present in the Preview environment (and Production where the integration is eventually enabled):
 - `SUPABASE_URL`
 - `SUPABASE_ANON_KEY`
 - `SUPABASE_SERVICE_ROLE_KEY`
