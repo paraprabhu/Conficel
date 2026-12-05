@@ -100,7 +100,7 @@
       button.type = 'button';
       button.className = 'button button-primary document-match-transfer';
       button.textContent = 'ADD AGAINST PO ' + reference;
-      button.disabled = transferState === 'processing' || quickBooksReadyForPo !== normalize(reference);
+      button.disabled = transferState === 'processing' || transferState === 'success' || quickBooksReadyForPo !== normalize(reference);
       button.title = button.disabled ? 'Complete QuickBooks matching and validation before transfer.' : 'Start the manually initiated QuickBooks Sandbox transfer.';
       button.addEventListener('click', () => {
         if (button.disabled) return;
@@ -168,6 +168,11 @@
     }
     host.hidden = true;
   }
+
+  document.addEventListener('conficel:document-cleared', () => {
+    latestQuotation = null; latestPurchaseOrder = null; latestInvoice = null;
+    quickBooksReadyForPo = ''; transferState = 'idle'; host.replaceChildren(); host.hidden = true;
+  });
 
   document.addEventListener('conficel:document-extracted', event => {
     const doc = event.detail?.document;
