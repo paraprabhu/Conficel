@@ -3,8 +3,16 @@
   const status = document.getElementById('quickbooks-connection-status');
 
   document.getElementById('quickbooks-workspace-open')?.addEventListener('click', () => {
-    document.getElementById('auth-open-button')?.click();
-    setStatus('Open your account menu to connect or manage QuickBooks.');
+    const accountButton = document.getElementById('auth-open-button');
+    if (accountButton) {
+      accountButton.click();
+    }
+    if (status) {
+      status.textContent = accountButton
+        ? 'Open your account menu to connect or manage QuickBooks.'
+        : 'Account menu is unavailable. Please refresh the page and try again.';
+      status.classList.remove('error');
+    }
   });
 
   if (!button || !status || !window.conficelSupabase) return;
