@@ -2,7 +2,7 @@ const json = (body, status=200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type":"application/json; charset=utf-8", "cache-control":"no-store" }
 });
 
-const REDIRECT_URI = "https://conficel.com/api/quickbooks/callback";
+const REDIRECT_URI = (env) => {\n  const value = String(env.INTUIT_REDIRECT_URI || "").trim();\n  if (!value) throw new Error("INTUIT_REDIRECT_URI is not configured for this environment.");\n  const parsed = new URL(value);\n  if (parsed.protocol !== "https:" || parsed.pathname !== "/api/quickbooks/callback" || parsed.search || parsed.hash) {\n    throw new Error("INTUIT_REDIRECT_URI must be an HTTPS callback URL ending in /api/quickbooks/callback.");\n  }\n  return parsed.toString().replace(/\\/$/, "");\n};
 const HKDF_SALT = new TextEncoder().encode("ConfiCel QuickBooks OAuth v1");
 
 function base64url(bytes) {
@@ -58,11 +58,11 @@ export async function onRequestGet({request, env}) {
   if(!stateRecord.ok) return json({error:"Could not start a secure QuickBooks connection. Apply the latest QuickBooks OAuth database migration and try again."},503);
   const signature = await sign(statePayload,key);
   const state = statePayload+"."+signature;
-  const params = new URLSearchParams({
+  let redirectUri;\n  try { redirectUri = REDIRECT_URI(env); }\n  catch { return json({error:"QuickBooks redirect URI is not configured correctly for this environment."},503); }\n  const params = new URLSearchParams({
     client_id:env.INTUIT_CLIENT_ID,
     response_type:"code",
     scope:"com.intuit.quickbooks.accounting",
-    redirect_uri:REDIRECT_URI,
+    redirect_uri:redirectUri,
     state
   });
   const headers = new Headers({
