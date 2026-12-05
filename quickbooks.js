@@ -16,6 +16,13 @@
   let billsButton = null;
   let purchaseOrdersPanel = null;
   let billsPanel = null;
+  let quickbooksCreateBillAction = null;
+  let quickbooksCreateBillPoNumber = '';
+
+  document.getElementById('quickbooks-workspace-open')?.addEventListener('click', () => {
+    document.getElementById('auth-open-button')?.click();
+    setStatus('Open your account menu to connect or manage QuickBooks.');
+  });
 
   const setStatus = (message, isError=false) => {
     status.textContent = message;
@@ -43,6 +50,9 @@
     billsButton = null;
     billsPanel = null;
     matchPanel = null;
+    quickbooksCreateBillAction = null;
+    quickbooksCreateBillPoNumber = '';
+    document.dispatchEvent(new CustomEvent('conficel:quickbooks-transfer-not-ready'));
     button.textContent = 'Connect QuickBooks';
     button.disabled = false;
     setStatus('QuickBooks connection not checked for this account.');
@@ -368,6 +378,7 @@
       if (!window.confirm('Create an OPEN BILL in the connected QuickBooks SANDBOX for invoice ' + (invoice.invoiceNumber || '') + '? No payment will be made.')) return;
       action.disabled = true;
       action.textContent = 'Creating Bill…';
+      document.dispatchEvent(new CustomEvent('conficel:quickbooks-transfer-started'));
       try {
         const session = await getSession();
         const send = () => fetch('/api/quickbooks/create-bill', {
@@ -405,6 +416,7 @@
         }
         if (!response.ok || !result.ok || !result.bill) throw new Error(result.error || result.message || 'QuickBooks did not confirm the Bill creation.');
         action.textContent = 'Bill created · #' + result.bill.doc_number;
+        document.dispatchEvent(new CustomEvent('conficel:quickbooks-transfer-complete'));
         action.disabled = true;
         const confirmation = document.createElement('p');
         confirmation.style.cssText = 'font-size:11px;color:' + (result.bill.linked_to_po ? '#15803d' : '#b45309') + ';margin:7px 0 0;';
@@ -412,13 +424,27 @@
         action.insertAdjacentElement('afterend', confirmation);
         setStatus(result.message, !result.bill.linked_to_po);
       } catch (error) {
+        document.dispatchEvent(new CustomEvent('conficel:quickbooks-transfer-failed'));
         action.disabled = false;
         action.textContent = 'Retry Bill creation';
         setStatus(error.message || 'Bill creation failed.', true);
       }
     });
     matchPanel.append(action);
+    quickbooksCreateBillAction = action;
+    quickbooksCreateBillPoNumber = normalizeMatchText(po.doc_number || po.id);
+    document.dispatchEvent(new CustomEvent('conficel:quickbooks-transfer-ready', {detail:{poNumber:po.doc_number || po.id}}));
   }
+
+  document.addEventListener('conficel:request-quickbooks-transfer', event => {
+    const requested = normalizeMatchText(event.detail?.poNumber);
+    if (quickbooksCreateBillAction && requested && requested === quickbooksCreateBillPoNumber && !quickbooksCreateBillAction.disabled) {
+      quickbooksCreateBillAction.click();
+    } else {
+      document.dispatchEvent(new CustomEvent('conficel:quickbooks-transfer-not-ready'));
+      setStatus('QuickBooks matching or validation is not ready for this PO. Load records and review all checks.', true);
+    }
+  });
 
   function renderInvoiceMatches(invoice) {
     if (!matchPanel || !invoice) return;
