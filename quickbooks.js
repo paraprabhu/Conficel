@@ -31,6 +31,8 @@
   let billsPanel = null;
   let quickbooksCreateBillAction = null;
   let quickbooksCreateBillPoNumber = '';
+  let autoLoadedRealmId = null;
+  let autoLoadPromise = null;
 
   const setStatus = (message, isError=false) => {
     status.textContent = message;
@@ -45,6 +47,8 @@
     purchaseOrderRecords = [];
     billRecords = [];
     activeRealmId = null;
+    autoLoadedRealmId = null;
+    autoLoadPromise = null;
     latestInvoice = null;
     [companyButton, vendorsButton, vendorsPanel, purchaseOrdersButton,
       purchaseOrdersPanel, billsButton, billsPanel, matchPanel].forEach(element => {
@@ -147,6 +151,7 @@
           billsPanel.insertAdjacentElement('afterend', matchPanel);
         }
         if (latestInvoice) renderInvoiceMatches(latestInvoice);
+        if (activeRealmId) autoLoadQuickBooksRecords(activeRealmId);
       } else {
         // Do not leave another account's controls or records visible after an account switch.
         clearUserQuickBooksState();
@@ -632,9 +637,11 @@
       if (latestInvoice) renderInvoiceMatches(latestInvoice);
       setStatus('QuickBooks ' + (endpoint === 'bills' ? 'bill' : 'purchase order') + ' query successful: ' + result.count + ' record(s) retrieved.');
       control.textContent = endpoint === 'bills' ? 'Refresh bills' : 'Refresh purchase orders';
+      return true;
     } catch (error) {
       setStatus(error.message || 'QuickBooks record retrieval failed.', true);
       control.textContent = endpoint === 'bills' ? 'Retry bill retrieval' : 'Retry purchase order retrieval';
+      return false;
     } finally {
       control.disabled = false;
     }
@@ -675,12 +682,36 @@
       if (latestInvoice) renderInvoiceMatches(latestInvoice);
       setStatus('QuickBooks supplier query successful: ' + result.count + ' supplier(s) retrieved on this page.');
       vendorsButton.textContent = result.has_more ? 'Refresh first 100 suppliers' : 'Refresh supplier records';
+      return true;
     } catch (error) {
       setStatus(error.message || 'Supplier lookup failed.', true);
       vendorsButton.textContent = 'Retry supplier lookup';
+      return false;
     } finally {
       vendorsButton.disabled = false;
     }
+  }
+
+  // Automatically load the connected company's supplier, PO and bill records.
+  // Data remains in memory for the signed-in user and is cleared on account change/sign-out.
+  async function autoLoadQuickBooksRecords(realmId) {
+    if (!realmId || autoLoadedRealmId === realmId) return;
+    if (autoLoadPromise) return autoLoadPromise;
+    autoLoadPromise = (async () => {
+      setStatus('QuickBooks connected. Automatically syncing suppliers, purchase orders and bills…');
+      const vendorsOk = await loadVendors(realmId);
+      const posOk = await loadAccountingRecords(realmId, 'purchase-orders', 'purchase_orders', purchaseOrdersButton, purchaseOrdersPanel);
+      const billsOk = await loadAccountingRecords(realmId, 'bills', 'bills', billsButton, billsPanel);
+      if (vendorsOk && posOk && billsOk) {
+        autoLoadedRealmId = realmId;
+        setStatus('QuickBooks sync complete. ' + vendorRecords.length + ' suppliers, ' + purchaseOrderRecords.length + ' purchase orders and ' + billRecords.length + ' bills loaded. New invoices will be checked automatically.');
+        if (latestInvoice) renderInvoiceMatches(latestInvoice);
+      } else {
+        setStatus('QuickBooks is connected, but one or more record syncs need attention. Use the Retry buttons to reload suppliers, purchase orders or bills.', true);
+      }
+    })();
+    try { await autoLoadPromise; }
+    finally { autoLoadPromise = null; }
   }
 
   button.addEventListener('click', async () => {
@@ -734,6 +765,7 @@
   document.addEventListener('conficel:invoice-extracted', event => {
     latestInvoice = event.detail?.document || null;
     if (latestInvoice && latestInvoice.documentType && /cheque/i.test(String(latestInvoice.documentType))) return;
+    if (activeRealmId && autoLoadedRealmId !== activeRealmId) autoLoadQuickBooksRecords(activeRealmId);
     if (purchaseOrderRecords.length || billRecords.length || vendorRecords.length) renderInvoiceMatches(latestInvoice);
   });
 
