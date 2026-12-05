@@ -291,6 +291,68 @@
     return Number.isFinite(parsed) ? parsed : null;
   }
 
+  function renderPoLineComparison(invoice, po) {
+    if (!matchPanel || !po) return;
+    const section = document.createElement('section');
+    section.style.cssText = 'margin-top:10px;padding:10px;border:1px solid #dbe4ee;border-radius:10px;background:#f8fafc;';
+    const heading = document.createElement('strong');
+    heading.textContent = 'Purchase Order line comparison · #' + (po.doc_number || po.id);
+    heading.style.cssText = 'display:block;font-size:12px;color:#172033;margin-bottom:7px;';
+    section.append(heading);
+
+    const invoiceLines = Array.isArray(invoice.lineItems) ? invoice.lineItems : [];
+    const poLines = Array.isArray(po.lines) ? po.lines : [];
+    if (!invoiceLines.length || !poLines.length) {
+      const note = document.createElement('p');
+      note.textContent = 'Line-level comparison is unavailable because invoice or QuickBooks PO line details are missing. Review manually.';
+      note.style.cssText = 'font-size:11px;color:#92400e;margin:4px 0;';
+      section.append(note);
+      matchPanel.append(section);
+      return;
+    }
+
+    let passed = 0;
+    let exceptions = 0;
+    invoiceLines.forEach((line, index) => {
+      const description = normalizeMatchText(line.description || line.itemName || line.product || '');
+      const candidates = poLines.map(poLine => ({
+        line:poLine,
+        name:normalizeMatchText(poLine.item_name || poLine.description || '')
+      })).filter(item => description && item.name && (description === item.name || description.includes(item.name) || item.name.includes(description)));
+      const candidate = candidates.length === 1 ? candidates[0].line : null;
+      const checks = [];
+      if (!candidate) {
+        checks.push(candidates.length > 1 ? 'ambiguous PO item' : 'no confident PO item match');
+      } else {
+        const invoiceQty = amountValue(line.quantity);
+        const poQty = candidate.quantity;
+        const invoiceRate = amountValue(line.unitRate ?? line.unitPrice);
+        const poRate = candidate.unit_price;
+        if (invoiceQty !== null && poQty !== null && Math.abs(invoiceQty - poQty) > 0.0001) checks.push('quantity differs');
+        if (invoiceRate !== null && poRate !== null && Math.abs(invoiceRate - poRate) > 0.01) checks.push('unit price differs');
+        if (invoiceQty === null || invoiceRate === null || poQty === null || poRate === null) checks.push('quantity/rate needs review');
+      }
+      const ok = !!candidate && checks.length === 0;
+      if (ok) passed++; else exceptions++;
+      const row = document.createElement('div');
+      row.style.cssText = 'padding:7px 0;border-top:1px solid #e2e8f0;';
+      const name = document.createElement('div');
+      name.textContent = (line.description || ('Invoice line ' + (index + 1))) + ' → ' + (candidate ? (candidate.item_name || candidate.description || 'PO item') : 'No unique PO line');
+      name.style.cssText = 'font-size:11px;font-weight:600;color:#172033;';
+      const detail = document.createElement('div');
+      detail.textContent = checks.length ? checks.join(' · ') : 'Description, quantity and unit price match';
+      detail.style.cssText = 'font-size:10px;margin-top:3px;color:' + (ok ? '#15803d' : '#b45309') + ';';
+      row.append(name,detail);
+      section.append(row);
+    });
+    const summary = document.createElement('p');
+    summary.textContent = passed + ' line(s) matched · ' + exceptions + ' exception(s). ' +
+      (exceptions ? 'Automatic Bill creation is blocked until reviewed.' : 'Line checks passed; remaining invoice-level checks are still required.');
+    summary.style.cssText = 'font-size:11px;font-weight:700;color:' + (exceptions ? '#b45309' : '#15803d') + ';margin:8px 0 0;';
+    section.append(summary);
+    matchPanel.append(section);
+  }
+
   function renderInvoiceMatches(invoice) {
     if (!matchPanel || !invoice) return;
     matchPanel.replaceChildren();
@@ -369,6 +431,18 @@
       matchPanel.append(section);
     };
     addSection('Possible purchase orders', poMatches, 'po');
+    const invoicePoNumber = String(invoice.purchaseOrderNumber || invoice.poNumber || invoice.poReference || invoice.customerPO || '').trim();
+    const exactPoMatches = invoicePoNumber ? poMatches.filter(po => normalizeMatchText(po.doc_number) === normalizeMatchText(invoicePoNumber)) : [];
+    if (exactPoMatches.length === 1) {
+      renderPoLineComparison(invoice, exactPoMatches[0]);
+    } else {
+      const poNote = document.createElement('p');
+      poNote.textContent = invoicePoNumber
+        ? (exactPoMatches.length > 1 ? 'More than one exact PO reference was found. Manual selection is required.' : 'No exact QuickBooks PO number match was found for ' + invoicePoNumber + '.')
+        : 'Invoice PO number was not detected. Select the correct PO manually before posting.';
+      poNote.style.cssText = 'font-size:11px;color:#b45309;margin:8px 0;';
+      matchPanel.append(poNote);
+    }
     addSection('Existing bills / payment status', billMatches, 'bill');
     const disclaimer = document.createElement('p');
     disclaimer.textContent = 'Suggestions only. Verify supplier, currency, line items and PO before making an accounting decision.';
