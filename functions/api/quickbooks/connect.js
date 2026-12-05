@@ -2,7 +2,15 @@ const json = (body, status=200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type":"application/json; charset=utf-8", "cache-control":"no-store" }
 });
 
-const REDIRECT_URI = (env) => {\n  const value = String(env.INTUIT_REDIRECT_URI || "").trim();\n  if (!value) throw new Error("INTUIT_REDIRECT_URI is not configured for this environment.");\n  const parsed = new URL(value);\n  if (parsed.protocol !== "https:" || parsed.pathname !== "/api/quickbooks/callback" || parsed.search || parsed.hash) {\n    throw new Error("INTUIT_REDIRECT_URI must be an HTTPS callback URL ending in /api/quickbooks/callback.");\n  }\n  return parsed.toString().replace(/\\/$/, "");\n};
+const REDIRECT_URI = (env) => {
+  const value = String(env.INTUIT_REDIRECT_URI || "").trim();
+  if (!value) throw new Error("INTUIT_REDIRECT_URI is not configured for this environment.");
+  const parsed = new URL(value);
+  if (parsed.protocol !== "https:" || parsed.pathname !== "/api/quickbooks/callback" || parsed.search || parsed.hash) {
+    throw new Error("INTUIT_REDIRECT_URI must be an HTTPS callback URL ending in /api/quickbooks/callback.");
+  }
+  return parsed.toString().replace(/\/$/, "");
+};
 const HKDF_SALT = new TextEncoder().encode("ConfiCel QuickBooks OAuth v1");
 
 function base64url(bytes) {
