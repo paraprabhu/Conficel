@@ -84,6 +84,11 @@ export async function onRequestPost({request,env}){
     }).catch(()=>{});
   };
 
+  if(row.environment!=="development"){
+    await release();
+    return json({error:"This connection is not configured for the Intuit Development environment. Refusing to refresh it with Development credentials."},409);
+  }
+
   if(row.refresh_token_expires_at&&Date.parse(row.refresh_token_expires_at)<=Date.now()){
     await release();
     return json({error:"The QuickBooks refresh token has expired. Please reconnect the QuickBooks company."},401);
@@ -112,6 +117,7 @@ export async function onRequestPost({request,env}){
     return json({error:"Intuit rejected the refresh request. The QuickBooks company may need to be reconnected.",details:tokens?.error||tokens?.error_description||"Incomplete token response."},502);
   }
 
+  const accessTokenExpiresAt=new Date(Date.now()+Number(tokens.expires_in||3600)*1000).toISOString();
   try{
     const key=await encryptionKey(env.INTUIT_TOKEN_ENCRYPTION_KEY);
     const [accessEncrypted,refreshEncrypted]=await Promise.all([
@@ -120,7 +126,7 @@ export async function onRequestPost({request,env}){
     const update={
       access_token_encrypted:accessEncrypted,
       refresh_token_encrypted:refreshEncrypted,
-      access_token_expires_at:new Date(Date.now()+Number(tokens.expires_in||3600)*1000).toISOString(),
+      access_token_expires_at:accessTokenExpiresAt,
       token_type:tokens.token_type||"bearer",
       refresh_lock_id:null,
       refresh_lock_until:null,
@@ -150,5 +156,5 @@ export async function onRequestPost({request,env}){
     return json({error:"The refreshed QuickBooks credentials could not be encrypted and saved. Reconnection may be required."},503);
   }
 
-  return json({success:true,realm_id:row.realm_id,access_token_expires_at:update.access_token_expires_at});
+  return json({success:true,realm_id:row.realm_id,access_token_expires_at:accessTokenExpiresAt});
 }
