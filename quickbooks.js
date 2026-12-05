@@ -7,6 +7,10 @@
   let vendorsButton = null;
   let vendorsPanel = null;
   let vendorRecords = [];
+  let purchaseOrdersButton = null;
+  let billsButton = null;
+  let purchaseOrdersPanel = null;
+  let billsPanel = null;
 
   const setStatus = (message, isError=false) => {
     status.textContent = message;
@@ -57,6 +61,30 @@
           vendorsPanel.setAttribute('aria-label', 'QuickBooks supplier records');
           vendorsPanel.style.cssText = 'margin-top:10px;padding:12px;border:1px solid rgba(100,116,139,.28);border-radius:12px;background:rgba(255,255,255,.96);color:#172033;max-height:280px;overflow:auto;';
           vendorsButton.insertAdjacentElement('afterend', vendorsPanel);
+        }
+        if (!purchaseOrdersButton) {
+          purchaseOrdersButton = document.createElement('button');
+          purchaseOrdersButton.type = 'button';
+          purchaseOrdersButton.className = 'button button-outline';
+          purchaseOrdersButton.textContent = 'Load purchase orders';
+          vendorsPanel.insertAdjacentElement('afterend', purchaseOrdersButton);
+          purchaseOrdersButton.addEventListener('click', () => loadAccountingRecords(connection?.realm_id, 'purchase-orders', 'purchase_orders', purchaseOrdersButton, purchaseOrdersPanel));
+        }
+        if (!purchaseOrdersPanel) {
+          purchaseOrdersPanel = createRecordsPanel('QuickBooks purchase orders');
+          purchaseOrdersButton.insertAdjacentElement('afterend', purchaseOrdersPanel);
+        }
+        if (!billsButton) {
+          billsButton = document.createElement('button');
+          billsButton.type = 'button';
+          billsButton.className = 'button button-outline';
+          billsButton.textContent = 'Load bills';
+          purchaseOrdersPanel.insertAdjacentElement('afterend', billsButton);
+          billsButton.addEventListener('click', () => loadAccountingRecords(connection?.realm_id, 'bills', 'bills', billsButton, billsPanel));
+        }
+        if (!billsPanel) {
+          billsPanel = createRecordsPanel('QuickBooks bills');
+          billsButton.insertAdjacentElement('afterend', billsPanel);
         }
       } else {
         setStatus('Not connected. Connect your QuickBooks Online sandbox to continue.');
@@ -164,6 +192,89 @@
       vendorsPanel.append(note);
     }
     vendorsPanel.hidden = false;
+  }
+
+  function createRecordsPanel(label) {
+    const panel = document.createElement('section');
+    panel.hidden = true;
+    panel.setAttribute('aria-label', label);
+    panel.style.cssText = 'margin-top:10px;padding:12px;border:1px solid rgba(100,116,139,.28);border-radius:12px;background:rgba(255,255,255,.96);color:#172033;max-height:280px;overflow:auto;';
+    return panel;
+  }
+
+  function renderAccountingRecords(panel, titleText, result, records, kind) {
+    if (!panel) return;
+    panel.replaceChildren();
+    const heading = document.createElement('strong');
+    heading.textContent = titleText + ' (' + result.count + ')';
+    heading.style.cssText = 'display:block;font-size:13px;margin-bottom:8px;color:#172033;';
+    panel.append(heading);
+    if (!records.length) {
+      const empty = document.createElement('p');
+      empty.textContent = 'No records were returned by this QuickBooks company.';
+      empty.style.cssText = 'font-size:12px;color:#64748b;margin:8px 0;';
+      panel.append(empty);
+    }
+    records.forEach(record => {
+      const item = document.createElement('article');
+      item.style.cssText = 'padding:9px 0;border-top:1px solid #e2e8f0;';
+      const name = document.createElement('div');
+      name.textContent = (record.doc_number ? '#' + record.doc_number + ' · ' : '') + (record.vendor_name || 'Supplier not specified');
+      name.style.cssText = 'font-size:13px;font-weight:700;color:#172033;overflow-wrap:anywhere;';
+      const meta = document.createElement('div');
+      meta.textContent = [record.txn_date, record.due_date, record.status].filter(Boolean).join(' · ');
+      meta.style.cssText = 'font-size:11px;color:#64748b;margin-top:3px;';
+      const amount = document.createElement('div');
+      const value = kind === 'bills' ? record.balance : record.total_amount;
+      amount.textContent = (kind === 'bills' ? 'Balance due: ' : 'PO total: ') +
+        (record.currency ? record.currency + ' ' : '') +
+        Number(value || 0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+      amount.style.cssText = 'font-size:11px;color:#334155;margin-top:3px;';
+      item.append(name, meta, amount);
+      panel.append(item);
+    });
+    if (result.has_more) {
+      const note = document.createElement('p');
+      note.textContent = 'Showing first ' + result.count + ' records. Additional records are available.';
+      note.style.cssText = 'font-size:11px;color:#64748b;margin-top:8px;';
+      panel.append(note);
+    }
+    panel.hidden = false;
+  }
+
+  async function loadAccountingRecords(realmId, endpoint, property, control, panel) {
+    if (!realmId || !control) return;
+    control.disabled = true;
+    control.textContent = endpoint === 'bills' ? 'Loading bills…' : 'Loading purchase orders…';
+    setStatus('Reading ' + (endpoint === 'bills' ? 'bills' : 'purchase orders') + ' from QuickBooks sandbox…');
+    try {
+      const session = await getSession();
+      const makeRequest = () => fetch('/api/quickbooks/' + endpoint + '?realm_id=' + encodeURIComponent(realmId) + '&start=1', {
+        headers:{authorization:'Bearer '+session.access_token}, cache:'no-store'
+      });
+      let response = await makeRequest();
+      let result = await response.json().catch(() => ({}));
+      if (response.status === 409 && result.code === 'refresh_required') {
+        const refresh = await fetch('/api/quickbooks/refresh', {
+          method:'POST',
+          headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
+          body:JSON.stringify({realm_id:realmId}), cache:'no-store'
+        });
+        const refreshed = await refresh.json().catch(() => ({}));
+        if (!refresh.ok) throw new Error(refreshed.error || 'Could not refresh the QuickBooks session.');
+        response = await makeRequest();
+        result = await response.json().catch(() => ({}));
+      }
+      if (!response.ok || !Array.isArray(result[property])) throw new Error(result.error || 'Could not retrieve QuickBooks records.');
+      renderAccountingRecords(panel, endpoint === 'bills' ? 'QuickBooks bills' : 'QuickBooks purchase orders', result, result[property], endpoint);
+      setStatus('QuickBooks ' + (endpoint === 'bills' ? 'bill' : 'purchase order') + ' query successful: ' + result.count + ' record(s) retrieved.');
+      control.textContent = endpoint === 'bills' ? 'Refresh bills' : 'Refresh purchase orders';
+    } catch (error) {
+      setStatus(error.message || 'QuickBooks record retrieval failed.', true);
+      control.textContent = endpoint === 'bills' ? 'Retry bill retrieval' : 'Retry purchase order retrieval';
+    } finally {
+      control.disabled = false;
+    }
   }
 
   async function loadVendors(realmId) {
