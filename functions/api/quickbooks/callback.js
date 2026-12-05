@@ -55,7 +55,10 @@ function redirect(path, callbackUri) {
   }});
 }
 export async function onRequestGet({request,env}) {
-  let callbackUri;\n  try { callbackUri = redirectUri(env); }\n  catch { return json({error:"QuickBooks redirect URI is not configured correctly for this environment."},503); }\n  const url=new URL(request.url);
+  let callbackUri;
+  try { callbackUri = redirectUri(env); }
+  catch { return json({error:"QuickBooks redirect URI is not configured correctly for this environment."},503); }
+  const url=new URL(request.url);
   const code=url.searchParams.get("code")||"";
   const state=url.searchParams.get("state")||"";
   const realmId=url.searchParams.get("realmId")||"";
