@@ -165,8 +165,9 @@
               <div style="display:flex;gap:12px;align-items:flex-start;"><span aria-hidden="true" style="display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#d1fae5;color:#047857;font-size:20px;">↗</span><div><strong id="accounting-transfer-title" style="font-size:12px;letter-spacing:.05em;">SEND TO ACCOUNTING SOFTWARE</strong><p style="margin:4px 0 0;font-size:12px;color:#64748b;">Choose your preferred accounting workflow and manage transfer rules.</p></div></div>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:9px;margin:13px 0;">
                 <button id="quickbooks-workspace-open" type="button" style="text-align:left;padding:10px;border:1px solid #dbe3ed;border-radius:10px;background:#fff;color:#172033;cursor:pointer;"><strong style="font-size:12px;">QuickBooks Online</strong><p style="margin:4px 0 0;font-size:11px;color:#64748b;">Open QuickBooks connection and matching tools</p></button>
-                <div style="padding:10px;border:1px solid #dbe3ed;border-radius:10px;"><strong style="font-size:12px;">Xero and other platforms</strong><p style="margin:4px 0 0;font-size:11px;color:#64748b;">Additional integrations planned</p></div>
+                <button id="xero-workspace-open" type="button" style="text-align:left;padding:10px;border:1px solid #dbe3ed;border-radius:10px;background:#fff;color:#172033;cursor:pointer;"><strong style="font-size:12px;">Xero and other platforms</strong><p style="margin:4px 0 0;font-size:11px;color:#64748b;">Additional integrations planned</p></button>
               </div>
+              <p id="accounting-card-feedback" role="status" aria-live="polite" hidden style="margin:8px 0 0;font-size:11px;color:#047857;"></p>
               <button class="button button-outline accounting-transfer-settings" id="open-transfer-settings-review" type="button">Integration &amp; automation settings</button>
               <p style="margin:9px 0 0;font-size:10px;line-height:1.5;color:#92400e;">No accounting entry is created here yet. Review your extracted data or download Excel.</p>
             </section>
@@ -381,6 +382,7 @@
   <script src="../document-matching.js?v=20261206-3"></script>
   <script src="../transfer-settings.js?v=20261205-1"></script>
   <script src="../app.js"></script>
+  <script src="../accounting-card-actions.js?v=20261206-1"></script>
 <script>if(window.lucide){window.lucide.createIcons();}</script>
 </body>
 </html>
