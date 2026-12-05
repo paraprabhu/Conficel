@@ -17,8 +17,8 @@ create table if not exists public.quickbooks_connections (
 );
 
 alter table public.quickbooks_connections enable row level security;
-revoke all on public.quickbooks_connections from anon, authenticated;
-grant all on public.quickbooks_connections to service_role;
+revoke all on table public.quickbooks_connections from public, anon, authenticated;
+grant select, insert, update, delete on table public.quickbooks_connections to service_role;
 
 comment on table public.quickbooks_connections is
   'QuickBooks OAuth credentials encrypted by Cloudflare Pages Functions; never exposed to browser clients.';
