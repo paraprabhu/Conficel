@@ -2,6 +2,9 @@ const json = (body, status=200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type":"application/json; charset=utf-8", "cache-control":"no-store" }
 });
 
+const REDIRECT_URI = "https://conficel.com/api/quickbooks/callback";
+const HKDF_SALT = new TextEncoder().encode("ConfiCel QuickBooks OAuth v1");
+
 function base64url(bytes) {
   return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 }
@@ -10,7 +13,11 @@ function fromBase64(value) {
   return Uint8Array.from(binary, c => c.charCodeAt(0));
 }
 async function signingKey(secret) {
-  return crypto.subtle.importKey("raw", fromBase64(secret), {name:"HMAC",hash:"SHA-256"}, false, ["sign","verify"]);
+  const master = await crypto.subtle.importKey("raw", fromBase64(secret), "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    {name:"HKDF", hash:"SHA-256", salt:HKDF_SALT, info:new TextEncoder().encode("oauth-state-hmac")},
+    master, {name:"HMAC", hash:"SHA-256", length:256}, false, ["sign"]
+  );
 }
 async function sign(value, key) {
   return base64url(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value)));
@@ -38,12 +45,11 @@ export async function onRequestGet({request, env}) {
   })));
   const signature = await sign(statePayload,key);
   const state = statePayload+"."+signature;
-  const redirectUri = new URL("/api/quickbooks/callback",request.url).toString();
   const params = new URLSearchParams({
     client_id:env.INTUIT_CLIENT_ID,
     response_type:"code",
     scope:"com.intuit.quickbooks.accounting",
-    redirect_uri:redirectUri,
+    redirect_uri:REDIRECT_URI,
     state
   });
   const headers = new Headers({
