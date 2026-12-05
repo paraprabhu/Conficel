@@ -21,7 +21,9 @@ function fromBase64(value) {
   return Uint8Array.from(binary, c => c.charCodeAt(0));
 }
 async function signingKey(secret) {
-  const master = await crypto.subtle.importKey("raw", fromBase64(secret), "HKDF", false, ["deriveKey"]);
+  const bytes = fromBase64(secret);
+  if (bytes.length !== 32) throw new Error("INTUIT_TOKEN_ENCRYPTION_KEY must be a base64-encoded 32-byte key.");
+  const master = await crypto.subtle.importKey("raw", bytes, "HKDF", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
     {name:"HKDF", hash:"SHA-256", salt:HKDF_SALT, info:new TextEncoder().encode("oauth-state-hmac")},
     master, {name:"HMAC", hash:"SHA-256", length:256}, false, ["sign"]
@@ -31,7 +33,9 @@ async function sign(value, key) {
   return base64url(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value)));
 }
 
-export async function onRequestGet({request, env}) {
+const allowedReturnPaths = new Set(["/in/","/uk/","/us/","/eu/","/ae/"]);
+
+export async function onRequestGet({request, env}, requestedReturnPath="/in/") {
   if (!env.INTUIT_CLIENT_ID || !env.INTUIT_CLIENT_SECRET || !env.INTUIT_TOKEN_ENCRYPTION_KEY ||
       !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY || !env.SUPABASE_SERVICE_ROLE_KEY) {
     return json({error:"QuickBooks connection is not configured. Required server secrets are missing."},503);
@@ -47,11 +51,17 @@ export async function onRequestGet({request, env}) {
   const user = await userResponse.json();
   if (!user?.id || !user.email_confirmed_at) return json({error:"Please verify your ConfiCel email before connecting QuickBooks."},403);
 
-  const key = await signingKey(env.INTUIT_TOKEN_ENCRYPTION_KEY);
+  let redirectUri;
+  try { redirectUri = REDIRECT_URI(env); }
+  catch { return json({error:"QuickBooks redirect URI is not configured correctly for this environment."},503); }
+  let key;
+  try { key = await signingKey(env.INTUIT_TOKEN_ENCRYPTION_KEY); }
+  catch { return json({error:"QuickBooks encryption key must be a valid Base64-encoded 32-byte secret."},503); }
+  const returnPath = allowedReturnPaths.has(requestedReturnPath) ? requestedReturnPath : "/in/";
   const nonce=crypto.randomUUID();
   const expiresAt=new Date(Date.now()+10*60*1000).toISOString();
   const statePayload = base64url(new TextEncoder().encode(JSON.stringify({
-    userId:user.id, nonce, exp:Date.parse(expiresAt)
+    userId:user.id, nonce, exp:Date.parse(expiresAt), returnPath
   })));
   const stateRecord=await fetch(env.SUPABASE_URL.replace(/\/$/,"")+"/rest/v1/quickbooks_oauth_states",{
     method:"POST",
@@ -66,9 +76,6 @@ export async function onRequestGet({request, env}) {
   if(!stateRecord.ok) return json({error:"Could not start a secure QuickBooks connection. Apply the latest QuickBooks OAuth database migration and try again."},503);
   const signature = await sign(statePayload,key);
   const state = statePayload+"."+signature;
-  let redirectUri;
-  try { redirectUri = REDIRECT_URI(env); }
-  catch { return json({error:"QuickBooks redirect URI is not configured correctly for this environment."},503); }
   const params = new URLSearchParams({
     client_id:env.INTUIT_CLIENT_ID,
     response_type:"code",
@@ -85,7 +92,10 @@ export async function onRequestGet({request, env}) {
 }
 
 export async function onRequestPost({request, env}) {
-  const redirectResponse = await onRequestGet({request, env});
+  let body = {};
+  try { body = await request.json(); } catch {}
+  const requestedReturnPath = typeof body.return_path === "string" ? body.return_path : "/in/";
+  const redirectResponse = await onRequestGet({request, env}, requestedReturnPath);
   if (redirectResponse.status !== 302) return redirectResponse;
   const headers = new Headers({
     "content-type":"application/json; charset=utf-8",
