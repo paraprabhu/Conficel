@@ -7,6 +7,10 @@
   let vendorsButton = null;
   let vendorsPanel = null;
   let vendorRecords = [];
+  let purchaseOrderRecords = [];
+  let billRecords = [];
+  let latestInvoice = null;
+  let matchPanel = null;
   let purchaseOrdersButton = null;
   let billsButton = null;
   let purchaseOrdersPanel = null;
@@ -86,6 +90,11 @@
           billsPanel = createRecordsPanel('QuickBooks bills');
           billsButton.insertAdjacentElement('afterend', billsPanel);
         }
+        if (!matchPanel) {
+          matchPanel = createRecordsPanel('Invoice to QuickBooks matching');
+          billsPanel.insertAdjacentElement('afterend', matchPanel);
+        }
+        if (latestInvoice) renderInvoiceMatches(latestInvoice);
       } else {
         setStatus('Not connected. Connect your QuickBooks Online sandbox to continue.');
         button.textContent = 'Connect QuickBooks';
@@ -242,6 +251,101 @@
     panel.hidden = false;
   }
 
+  function normalizeMatchText(value) {
+    return String(value || '').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');
+  }
+
+  function amountValue(value) {
+    const parsed = Number(String(value ?? '').replace(/[^0-9.-]/g,''));
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  function renderInvoiceMatches(invoice) {
+    if (!matchPanel || !invoice) return;
+    matchPanel.replaceChildren();
+    const heading = document.createElement('strong');
+    heading.textContent = 'Invoice matching suggestions';
+    heading.style.cssText = 'display:block;font-size:13px;margin-bottom:8px;color:#172033;';
+    matchPanel.append(heading);
+
+    const supplierName = String(invoice.supplier || invoice.supplierName || '').trim();
+    const invoiceTotal = amountValue(invoice.invoiceTotal ?? invoice.grandTotal ?? invoice.total);
+    const invoiceNumber = String(invoice.invoiceNumber || invoice.documentNumber || '').trim();
+    const summary = document.createElement('p');
+    summary.textContent = 'Invoice ' + (invoiceNumber || '(number not detected)') + ' · Supplier: ' + (supplierName || '(not detected)') + ' · Total: ' + (invoiceTotal === null ? 'not detected' : invoiceTotal.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}));
+    summary.style.cssText = 'font-size:11px;color:#475569;margin:0 0 10px;';
+    matchPanel.append(summary);
+
+    if (!supplierName) {
+      const warning = document.createElement('p');
+      warning.textContent = 'Supplier name was not detected. Verify the invoice fields, then extract again.';
+      warning.style.cssText = 'font-size:12px;color:#b45309;';
+      matchPanel.append(warning);
+      matchPanel.hidden = false;
+      return;
+    }
+
+    const target = normalizeMatchText(supplierName);
+    const matches = vendorRecords.map(vendor => ({vendor, name:normalizeMatchText(vendor.display_name)}))
+      .filter(item => item.name && (item.name === target || item.name.includes(target) || target.includes(item.name)));
+    const exact = matches.filter(item => item.name === target);
+    const chosen = exact.length === 1 ? exact[0] : matches.length === 1 ? matches[0] : null;
+
+    const supplierResult = document.createElement('div');
+    supplierResult.style.cssText = 'padding:9px 0;border-top:1px solid #e2e8f0;';
+    const supplierTitle = document.createElement('strong');
+    supplierTitle.textContent = chosen ? 'Supplier match: ' + chosen.vendor.display_name : matches.length > 1 ? 'Supplier match needs confirmation' : 'No confident supplier match';
+    supplierTitle.style.cssText = 'display:block;font-size:12px;color:#172033;';
+    supplierResult.append(supplierTitle);
+    const supplierDetail = document.createElement('p');
+    supplierDetail.textContent = chosen ? 'QuickBooks supplier ID ' + chosen.vendor.id : matches.length ? matches.map(item=>item.vendor.display_name).join(' · ') : 'Check spelling or load supplier records from QuickBooks.';
+    supplierDetail.style.cssText = 'font-size:11px;color:#64748b;margin:3px 0 0;';
+    supplierResult.append(supplierDetail);
+    matchPanel.append(supplierResult);
+
+    const relevant = record => chosen && record.vendor_id ? record.vendor_id === chosen.vendor.id :
+      normalizeMatchText(record.vendor_name) === target ||
+      (normalizeMatchText(record.vendor_name).length > 0 && (normalizeMatchText(record.vendor_name).includes(target) || target.includes(normalizeMatchText(record.vendor_name))));
+    const poMatches = chosen ? purchaseOrderRecords.filter(relevant) : [];
+    const billMatches = chosen ? billRecords.filter(relevant) : [];
+
+    const addSection = (label, records, kind) => {
+      const section = document.createElement('div');
+      section.style.cssText = 'padding:9px 0;border-top:1px solid #e2e8f0;';
+      const title = document.createElement('strong');
+      title.textContent = label + ' (' + records.length + ')';
+      title.style.cssText = 'display:block;font-size:12px;color:#172033;';
+      section.append(title);
+      if (!records.length) {
+        const empty = document.createElement('p');
+        empty.textContent = chosen ? 'No matching records loaded.' : 'Confirm the supplier first to view related records.';
+        empty.style.cssText = 'font-size:11px;color:#64748b;margin:4px 0;';
+        section.append(empty);
+      }
+      records.slice(0,8).forEach(record => {
+        const item = document.createElement('p');
+        const amount = kind === 'bill' ? record.balance : record.total_amount;
+        const delta = invoiceTotal !== null && kind === 'po' ? Math.abs(invoiceTotal - Number(record.total_amount || 0)) : null;
+        item.textContent = (record.doc_number ? '#' + record.doc_number + ' · ' : '') +
+          (record.txn_date || '') + ' · ' + (record.status || '') + ' · ' +
+          (kind === 'bill' ? 'Balance due ' : 'Total ') +
+          (record.currency ? record.currency + ' ' : '') +
+          Number(amount || 0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}) +
+          (delta !== null ? ' · Difference ' + delta.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}) : '');
+        item.style.cssText = 'font-size:11px;color:#475569;margin:6px 0 0;line-height:1.5;';
+        section.append(item);
+      });
+      matchPanel.append(section);
+    };
+    addSection('Possible purchase orders', poMatches, 'po');
+    addSection('Existing bills / payment status', billMatches, 'bill');
+    const disclaimer = document.createElement('p');
+    disclaimer.textContent = 'Suggestions only. Verify supplier, currency, line items and PO before making an accounting decision.';
+    disclaimer.style.cssText = 'font-size:10px;color:#64748b;margin:8px 0 0;';
+    matchPanel.append(disclaimer);
+    matchPanel.hidden = false;
+  }
+
   async function loadAccountingRecords(realmId, endpoint, property, control, panel) {
     if (!realmId || !control) return;
     control.disabled = true;
@@ -267,6 +371,9 @@
       }
       if (!response.ok || !Array.isArray(result[property])) throw new Error(result.error || 'Could not retrieve QuickBooks records.');
       renderAccountingRecords(panel, endpoint === 'bills' ? 'QuickBooks bills' : 'QuickBooks purchase orders', result, result[property], endpoint);
+      if (endpoint === 'bills') billRecords = result[property];
+      else purchaseOrderRecords = result[property];
+      if (latestInvoice) renderInvoiceMatches(latestInvoice);
       setStatus('QuickBooks ' + (endpoint === 'bills' ? 'bill' : 'purchase order') + ' query successful: ' + result.count + ' record(s) retrieved.');
       control.textContent = endpoint === 'bills' ? 'Refresh bills' : 'Refresh purchase orders';
     } catch (error) {
@@ -358,5 +465,11 @@
     setStatus('QuickBooks sandbox connected successfully.');
     history.replaceState(null, '', window.location.pathname);
   }
+  document.addEventListener('conficel:invoice-extracted', event => {
+    latestInvoice = event.detail?.document || null;
+    if (latestInvoice && latestInvoice.documentType && /cheque/i.test(String(latestInvoice.documentType))) return;
+    if (purchaseOrderRecords.length || billRecords.length || vendorRecords.length) renderInvoiceMatches(latestInvoice);
+  });
+
   refreshStatus();
 })();
