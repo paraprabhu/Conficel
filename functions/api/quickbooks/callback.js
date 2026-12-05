@@ -156,6 +156,9 @@ export async function onRequestGet({request,env}) {
     token_type:tokens.token_type||"bearer",
     scopes:["com.intuit.quickbooks.accounting"],
     environment:"development",
+    refresh_recovery_required:false,
+    refresh_lock_id:null,
+    refresh_lock_until:null,
     updated_at:new Date().toISOString()
   };
   const db=await fetch(env.SUPABASE_URL.replace(/\/$/,"")+"/rest/v1/quickbooks_connections?on_conflict=user_id,realm_id",{
