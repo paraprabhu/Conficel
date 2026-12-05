@@ -1,0 +1,47 @@
+# QuickBooks OAuth foundation
+
+This branch adds an isolated QuickBooks Online OAuth foundation. It does not modify the extraction engine, authentication UI, billing, token consumption, or production database schema.
+
+## Routes
+
+- `GET /api/quickbooks/connect`: requires a signed-in ConfiCel user via Bearer token; starts Intuit OAuth with the QuickBooks Online Accounting scope and an HttpOnly, Secure, SameSite=Lax state cookie.
+- `GET /api/quickbooks/callback`: validates the state cookie and signed state, exchanges the authorization code once, encrypts both OAuth tokens with AES-256-GCM, and stores them using the Supabase service role.
+- `GET /api/quickbooks/status`: requires a signed-in ConfiCel user and returns connection metadata only. It never returns tokens.
+
+## Intuit Development Redirect URI
+
+`https://conficel.com/api/quickbooks/callback`
+
+Register this exact URI under Intuit Developer → Settings → Redirect URIs → Development. Do not register it under Production yet. Keep the existing Intuit OAuth Playground URI.
+
+## Required Cloudflare Pages Production secrets
+
+The existing `INTUIT_CLIENT_ID` and `INTUIT_CLIENT_SECRET` must contain Intuit **Development** credentials for sandbox testing.
+
+Add `INTUIT_TOKEN_ENCRYPTION_KEY` as a Secret. Generate a fresh 32-byte random key locally and Base64-encode it. Do not commit it, put it in source code, or send it in chat. The callback requires exactly 32 decoded bytes.
+
+Existing Supabase bindings used by the project are also required:
+- `SUPABASE_URL`
+- `SUPABASE_ANON_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY`
+
+## Database prerequisite
+
+Review and apply `supabase/migrations/202612050001_quickbooks_connections.sql` only to the confirmed ConfiCel Supabase project. The table denies access to anon/authenticated roles; Cloudflare Functions use the service role after verifying the ConfiCel user.
+
+## Current scope and safety
+
+- Accounting scope only: `com.intuit.quickbooks.accounting`.
+- Development/sandbox only. No payments scope and no production Intuit credentials.
+- Tokens are encrypted server-side using AES-256-GCM before storage.
+- State is signed and checked, cookie is HttpOnly/Secure/SameSite=Lax, and OAuth callback is server-side.
+- No QuickBooks API data sync or Bill creation is included yet.
+- Do not deploy or enable for customers until the redirect URI, encryption secret, database migration, sandbox authorization, token refresh, and tenant isolation have been tested.
+
+## Important next implementation items
+
+1. Add a customer-facing Connect QuickBooks action that calls the connect route with the current Supabase access token.
+2. Implement refresh-token rotation with atomic persistence of the latest refresh token.
+3. Add CompanyInfo smoke test, then read-only Vendor, PurchaseOrder, Bill and BillPayment sync.
+4. Add disconnect/revocation and audit events.
+5. Add integration tests and only then consider production credentials.
