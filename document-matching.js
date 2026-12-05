@@ -1,0 +1,202 @@
+(() => {
+  const host = document.getElementById('document-match-status');
+  if (!host) return;
+
+  let latestQuotation = null;
+  let latestPurchaseOrder = null;
+  let latestInvoice = null;
+  let quickBooksReadyForPo = '';
+  let transferState = 'idle';
+
+  const normalize = value => String(value ?? '').toLowerCase()
+    .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+  const amount = value => {
+    const n = Number(String(value ?? '').replace(/[^0-9.-]/g, ''));
+    return Number.isFinite(n) ? n : null;
+  };
+  const first = (obj, keys) => {
+    for (const key of keys) {
+      const value = obj?.[key];
+      if (value !== undefined && value !== null && String(value).trim() !== '') return String(value).trim();
+    }
+    return '';
+  };
+  const supplier = doc => normalize(first(doc, ['supplier','supplierName','vendor','vendorName']));
+  const quoteNumber = doc => first(doc, ['quotationNumber','quoteNumber','quotationNo','quoteNo','documentNumber']);
+  const poNumber = doc => first(doc, ['purchaseOrderNumber','poNumber','poReference','customerPO','orderNumber','documentNumber']);
+  const quoteReferenceOnPo = doc => first(doc, ['quotationNumber','quoteNumber','quotationNo','quoteNo','quoteReference','quotationReference','referenceQuotation']);
+  const lines = doc => Array.isArray(doc?.lineItems) ? doc.lineItems : [];
+
+  function compareLines(source, target, allowPartial) {
+    const a = lines(source), b = lines(target);
+    if (!a.length || !b.length) return {ok:false, reason:'Line-item details are missing'};
+    let checked = 0;
+    for (const line of a) {
+      const name = normalize(line.description || line.itemName || line.product);
+      if (!name) return {ok:false, reason:'A line-item description is missing'};
+      const candidates = b.filter(other => {
+        const otherName = normalize(other.description || other.itemName || other.product);
+        return otherName && (name === otherName || name.includes(otherName) || otherName.includes(name));
+      });
+      if (candidates.length !== 1) return {ok:false, reason:'Line items are missing or ambiguous'};
+      const match = candidates[0];
+      const qty = amount(line.quantity), targetQty = amount(match.quantity);
+      const rate = amount(line.unitRate ?? line.unitPrice), targetRate = amount(match.unitRate ?? match.unitPrice);
+      if ([qty,targetQty,rate,targetRate].some(v => v === null)) return {ok:false, reason:'Quantity or unit price needs review'};
+      if (Math.abs(rate-targetRate) > 0.01) return {ok:false, reason:'Unit prices differ'};
+      if (allowPartial ? (qty <= 0 || qty-targetQty > 0.0001) : Math.abs(qty-targetQty) > 0.0001) {
+        return {ok:false, reason:'Quantities differ'};
+      }
+      checked++;
+    }
+    return {ok:checked > 0, reason:checked + ' line item(s) checked'};
+  }
+
+  function comparePoToQuotation(po, quotation) {
+    const poQuoteRef = normalize(quoteReferenceOnPo(po));
+    const quoteId = normalize(quoteNumber(quotation));
+    if (!poQuoteRef || !quoteId || poQuoteRef !== quoteId) return {ok:false, reason:'The PO does not contain the exact quotation number'};
+    if (!supplier(po) || !supplier(quotation) || supplier(po) !== supplier(quotation)) {
+      return {ok:false, reason:'Supplier names do not match exactly'};
+    }
+    return compareLines(po, quotation, false);
+  }
+
+  function compareInvoiceToPo(invoice, po) {
+    const invoicePoRef = normalize(first(invoice, ['purchaseOrderNumber','poNumber','poReference','customerPO']));
+    const poId = normalize(poNumber(po));
+    if (!invoicePoRef || !poId || invoicePoRef !== poId) return {ok:false, reason:'The invoice does not contain the exact PO number'};
+    if (!supplier(invoice) || !supplier(po) || supplier(invoice) !== supplier(po)) {
+      return {ok:false, reason:'Supplier names do not match exactly'};
+    }
+    return compareLines(invoice, po, true);
+  }
+
+  function statusDot(ok) {
+    const dot = document.createElement('span');
+    dot.className = 'document-match-dot ' + (ok ? 'is-match' : 'is-no-match');
+    dot.setAttribute('aria-hidden','true');
+    return dot;
+  }
+
+  function render(title, ok, message, reference, actionType) {
+    host.replaceChildren();
+    host.hidden = false;
+    const card = document.createElement('section');
+    card.className = 'document-match-card ' + (ok ? 'match-ok' : 'match-no');
+    const head = document.createElement('div');
+    head.className = 'document-match-heading';
+    head.append(statusDot(ok));
+    const heading = document.createElement('strong');
+    heading.textContent = title;
+    head.append(heading);
+    const detail = document.createElement('p');
+    detail.className = 'document-match-detail';
+    detail.textContent = message;
+    card.append(head, detail);
+
+    if (ok && actionType === 'invoice') {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'button button-primary document-match-transfer';
+      button.textContent = 'ADD AGAINST PO ' + reference;
+      button.disabled = transferState === 'processing' || quickBooksReadyForPo !== normalize(reference);
+      button.title = button.disabled ? 'Complete QuickBooks matching and validation before transfer.' : 'Start the manually initiated QuickBooks Sandbox transfer.';
+      button.addEventListener('click', () => {
+        if (button.disabled) return;
+        document.dispatchEvent(new CustomEvent('conficel:request-quickbooks-transfer', {detail:{poNumber:reference}}));
+      });
+      card.append(button);
+      if (quickBooksReadyForPo !== normalize(reference)) {
+        const note = document.createElement('p');
+        note.className = 'document-match-hint';
+        note.textContent = 'Load QuickBooks suppliers, purchase orders and bills. The transfer button becomes available after QuickBooks confirms all checks.';
+        card.append(note);
+      }
+      if (transferState === 'processing') {
+        const label = document.createElement('p');
+        label.className = 'document-match-progress-label';
+        label.textContent = 'Transferring against PO ' + reference + '…';
+        const track = document.createElement('div');
+        track.className = 'document-match-progress';
+        const bar = document.createElement('span');
+        track.append(bar);
+        card.append(label, track);
+      } else if (transferState === 'success') {
+        const success = document.createElement('p');
+        success.className = 'document-match-hint';
+        success.textContent = 'QuickBooks confirmed the Bill creation.';
+        card.append(success);
+      } else if (transferState === 'error') {
+        const error = document.createElement('p');
+        error.className = 'document-match-hint';
+        error.textContent = 'QuickBooks did not complete the transfer. Review the QuickBooks message and retry.';
+        card.append(error);
+      }
+    }
+    host.append(card);
+  }
+
+  function refresh() {
+    if (latestInvoice) {
+      if (!latestPurchaseOrder) {
+        render('NO PURCHASE ORDER MATCH', false, 'Upload the related Purchase Order to verify this invoice.', '', 'invoice');
+        return;
+      }
+      const result = compareInvoiceToPo(latestInvoice, latestPurchaseOrder);
+      const number = poNumber(latestPurchaseOrder) || '—';
+      render(result.ok ? 'INVOICE MATCHED AGAINST PO ' + number : 'NO CONFIRMED PO MATCH',
+        result.ok, result.ok ? 'Supplier, PO reference, line descriptions, quantities and unit prices checked · ' + result.reason : result.reason,
+        number, 'invoice');
+      return;
+    }
+    if (latestPurchaseOrder) {
+      if (!latestQuotation) {
+        render('WAITING FOR QUOTATION MATCH', false, 'Upload the related quotation to verify this Purchase Order.', '', 'po');
+        return;
+      }
+      const result = comparePoToQuotation(latestPurchaseOrder, latestQuotation);
+      const number = quoteNumber(latestQuotation) || '—';
+      render(result.ok ? 'PO MATCHED AGAINST QUOTATION ' + number : 'NO CONFIRMED QUOTATION MATCH',
+        result.ok, result.ok ? 'Quotation reference, supplier, line descriptions, quantities and unit prices checked · ' + result.reason : result.reason,
+        number, 'po');
+      return;
+    }
+    if (latestQuotation) {
+      render('QUOTATION SAVED FOR MATCHING', false, 'Upload the related Purchase Order to check its quotation reference and line items.', '', 'quotation');
+      return;
+    }
+    host.hidden = true;
+  }
+
+  document.addEventListener('conficel:document-extracted', event => {
+    const doc = event.detail?.document;
+    const type = String(event.detail?.documentType || '').toLowerCase();
+    if (!doc) return;
+    if (type.includes('quotation')) {
+      latestQuotation = doc;
+      latestPurchaseOrder = null;
+      latestInvoice = null;
+    } else if (type.includes('purchase-order')) {
+      latestPurchaseOrder = doc;
+      latestInvoice = null;
+    } else if (type === 'invoice' || type.includes('tax-invoice')) {
+      latestInvoice = doc;
+    }
+    transferState = 'idle';
+    quickBooksReadyForPo = '';
+    refresh();
+  });
+
+  document.addEventListener('conficel:quickbooks-transfer-ready', event => {
+    quickBooksReadyForPo = normalize(event.detail?.poNumber);
+    refresh();
+  });
+  document.addEventListener('conficel:quickbooks-transfer-started', () => { transferState='processing'; refresh(); });
+  document.addEventListener('conficel:quickbooks-transfer-complete', () => { transferState='success'; refresh(); });
+  document.addEventListener('conficel:quickbooks-transfer-failed', () => { transferState='error'; refresh(); });
+  document.addEventListener('conficel:quickbooks-transfer-not-ready', () => {
+    quickBooksReadyForPo = '';
+    refresh();
+  });
+})();
