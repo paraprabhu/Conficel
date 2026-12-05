@@ -1,8 +1,13 @@
 (() => {
   const button = document.getElementById('quickbooks-connect-button');
   const status = document.getElementById('quickbooks-connection-status');
-  if (!button || !status || !window.conficelSupabase) return;
 
+  document.getElementById('quickbooks-workspace-open')?.addEventListener('click', () => {
+    document.getElementById('auth-open-button')?.click();
+    setStatus('Open your account menu to connect or manage QuickBooks.');
+  });
+
+  if (!button || !status || !window.conficelSupabase) return;
   let companyButton = null;
   let vendorsButton = null;
   let vendorsPanel = null;
@@ -18,11 +23,6 @@
   let billsPanel = null;
   let quickbooksCreateBillAction = null;
   let quickbooksCreateBillPoNumber = '';
-
-  document.getElementById('quickbooks-workspace-open')?.addEventListener('click', () => {
-    document.getElementById('auth-open-button')?.click();
-    setStatus('Open your account menu to connect or manage QuickBooks.');
-  });
 
   const setStatus = (message, isError=false) => {
     status.textContent = message;
