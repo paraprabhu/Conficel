@@ -76,6 +76,21 @@ export async function onRequestPost({request,env}){
   if(String(po.POStatus||"").toLowerCase()!=="open")return json({error:"This Purchase Order is not open. Review it in QuickBooks before creating a Bill."},409);
   if(Array.isArray(po.LinkedTxn)&&po.LinkedTxn.some(t=>t.TxnType==="Bill"))
     return json({error:"This Purchase Order already has linked Bills. Previous billed quantities must be reconciled before another Bill can be created."},409);
+  // Independently inspect this supplier's Bills because some QBO responses omit
+  // an empty PurchaseOrder.LinkedTxn array. Never assume the PO has no prior Bills.
+  const priorBills=await query("SELECT * FROM Bill WHERE VendorRef = '"+escapeSql(vendorId)+"' STARTPOSITION 1 MAXRESULTS 1000");
+  if(!priorBills.response.ok||priorBills.payload?.Fault)
+    return json({error:"Could not verify previously recorded supplier Bills. No Bill was created."},502);
+  const priorRows=priorBills.payload?.QueryResponse?.Bill||[];
+  if(Number(priorBills.payload?.QueryResponse?.maxResults||0)>=1000)
+    return json({error:"This supplier has a large Bill history. Complete a full PO billing reconciliation before transferring."},409);
+  const alreadyBilled=priorRows.some(existingBill=>
+    Array.isArray(existingBill.LinkedTxn)&&existingBill.LinkedTxn.some(link=>
+      link.TxnType==="PurchaseOrder"&&String(link.TxnId)===String(po.Id)
+    )
+  );
+  if(alreadyBilled)
+    return json({error:"A previous Bill is already linked to this PO. Remaining PO quantities must be reconciled before another Bill can be created."},409);
   const poLines=(Array.isArray(po.Line)?po.Line:[]).filter(l=>l.DetailType==="ItemBasedExpenseLineDetail"&&l.ItemBasedExpenseLineDetail?.ItemRef?.value);
   const invoiceLines=Array.isArray(invoice.lineItems)?invoice.lineItems:[];
   if(!poLines.length||invoiceLines.length!==poLines.length)
