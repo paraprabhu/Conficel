@@ -1938,3 +1938,5 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background-color:#070d1f;color:#
 .auth-password-toggle:hover{background:#edf3fa;color:#17477d}
 .auth-password-toggle:focus-visible{outline:2px solid #5b9be0;outline-offset:1px}
 .auth-password-toggle svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+.quickbooks-help-note{margin:8px 2px 0;color:#65758b;font-size:11px;line-height:1.55}.quickbooks-help-note a{color:#245da5;font-weight:700;text-decoration:underline;text-underline-offset:2px}.quickbooks-help-note a:hover{color:#16845b}
