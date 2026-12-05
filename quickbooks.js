@@ -407,10 +407,10 @@
         action.textContent = 'Bill created · #' + result.bill.doc_number;
         action.disabled = true;
         const confirmation = document.createElement('p');
-        confirmation.style.cssText = 'font-size:11px;color:#15803d;margin:7px 0 0;';
+        confirmation.style.cssText = 'font-size:11px;color:' + (result.bill.linked_to_po ? '#15803d' : '#b45309') + ';margin:7px 0 0;';
         confirmation.textContent = result.message + ' QuickBooks Bill ID: ' + result.bill.id + ' · Balance: ' + Number(result.bill.balance).toFixed(2);
         action.insertAdjacentElement('afterend', confirmation);
-        setStatus('Bill created in QuickBooks Sandbox as an open payable. No payment was initiated.');
+        setStatus(result.message, !result.bill.linked_to_po);
       } catch (error) {
         action.disabled = false;
         action.textContent = 'Retry Bill creation';
