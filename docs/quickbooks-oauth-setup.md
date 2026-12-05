@@ -47,7 +47,7 @@ The tables deny access to anon/authenticated roles; Cloudflare Functions use the
 - Tokens are encrypted server-side using AES-256-GCM before storage.
 - State is signed with a dedicated HKDF-derived HMAC key, checked against the HttpOnly/Secure/SameSite=Lax cookie, and backed by a server-side nonce consumed once before code exchange.
 - Refresh requests use a database lease to prevent concurrent use of a rotating refresh token. If Intuit rotates successfully but the database write cannot be confirmed, the route intentionally does not release the lease; inspect/recover the connection rather than repeatedly retrying.
-- The callback URI is fixed to `https://conficel.com/api/quickbooks/callback` to prevent host-derived redirect URI mismatches.
+- The callback URI is read from the environment-specific `INTUIT_REDIRECT_URI`; it is validated as HTTPS with the exact callback path. The initiating regional page is carried inside the signed OAuth state and restricted to the known ConfiCel regional paths, so a successful connection returns the user to the region where they started.
 - No QuickBooks API data sync or Bill creation is included yet.
 - Do not deploy or enable for customers until the redirect URI, encryption secret, database migration, sandbox authorization, token refresh, and tenant isolation have been tested.
 
