@@ -352,6 +352,69 @@
     summary.style.cssText = 'font-size:11px;font-weight:700;color:' + (exceptions ? '#b45309' : '#15803d') + ';margin:8px 0 0;';
     section.append(summary);
     matchPanel.append(section);
+    return {passed, exceptions};
+  }
+
+  async function createDraftBill(invoice, po, vendor) {
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'button button-primary';
+    action.textContent = 'Create Draft Bill in QuickBooks Sandbox';
+    action.style.cssText = 'margin-top:10px;width:100%;';
+    action.addEventListener('click', async () => {
+      if (!window.confirm('Create a Draft Bill in the connected QuickBooks SANDBOX for invoice ' + (invoice.invoiceNumber || '') + '? No payment will be made.')) return;
+      action.disabled = true;
+      action.textContent = 'Creating Draft Bill…';
+      try {
+        const session = await getSession();
+        const send = () => fetch('/api/quickbooks/create-bill', {
+          method:'POST',
+          headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
+          body:JSON.stringify({
+            realm_id: po.realm_id || null,
+            po_id: po.id,
+            vendor_id: vendor.id,
+            invoice: {
+              invoiceNumber: invoice.invoiceNumber || invoice.documentNumber,
+              invoiceDate: invoice.invoiceDate,
+              currency: invoice.currency,
+              lineItems: invoice.lineItems,
+              subtotal: invoice.subtotal,
+              taxDue: invoice.taxDue,
+              invoiceTotal: invoice.invoiceTotal
+            }
+          }),
+          cache:'no-store'
+        });
+        let response = await send();
+        let result = await response.json().catch(() => ({}));
+        if (response.status === 409 && result.code === 'refresh_required') {
+          const refresh = await fetch('/api/quickbooks/refresh', {
+            method:'POST',
+            headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
+            body:JSON.stringify({realm_id: window.quickbooksRealmId || ''}),
+            cache:'no-store'
+          });
+          const refreshed = await refresh.json().catch(() => ({}));
+          if (!refresh.ok) throw new Error(refreshed.error || 'Could not refresh QuickBooks connection.');
+          response = await send();
+          result = await response.json().catch(() => ({}));
+        }
+        if (!response.ok || !result.ok || !result.bill) throw new Error(result.error || result.message || 'QuickBooks did not confirm the Bill creation.');
+        action.textContent = 'Draft Bill created · #' + result.bill.doc_number;
+        action.disabled = true;
+        const confirmation = document.createElement('p');
+        confirmation.style.cssText = 'font-size:11px;color:#15803d;margin:7px 0 0;';
+        confirmation.textContent = result.message + ' QuickBooks Bill ID: ' + result.bill.id + ' · Balance: ' + Number(result.bill.balance).toFixed(2);
+        action.insertAdjacentElement('afterend', confirmation);
+        setStatus('Draft Bill created in QuickBooks Sandbox. No payment was initiated.');
+      } catch (error) {
+        action.disabled = false;
+        action.textContent = 'Retry Draft Bill creation';
+        setStatus(error.message || 'Draft Bill creation failed.', true);
+      }
+    });
+    matchPanel.append(action);
   }
 
   function renderInvoiceMatches(invoice) {
@@ -434,13 +497,55 @@
     addSection('Possible purchase orders', poMatches, 'po');
     const invoicePoNumber = String(invoice.purchaseOrderNumber || invoice.poNumber || invoice.poReference || invoice.customerPO || '').trim();
     const exactPoMatches = invoicePoNumber ? poMatches.filter(po => normalizeMatchText(po.doc_number) === normalizeMatchText(invoicePoNumber)) : [];
+    const useSelectedPo = po => {
+      const result = renderPoLineComparison(invoice, po);
+      const total = amountValue(invoice.invoiceTotal ?? invoice.grandTotal ?? invoice.total);
+      const subtotal = amountValue(invoice.subtotal);
+      const tax = amountValue(invoice.taxDue ?? 0);
+      if (result && result.exceptions === 0 && total !== null && subtotal !== null && tax !== null &&
+          Math.abs(total - Number(po.total_amount || 0)) <= 0.02 &&
+          Math.abs(subtotal - Number(po.total_amount || 0)) <= 0.02 && Math.abs(tax) <= 0.01) {
+        createDraftBill(invoice, {...po, realm_id: window.quickbooksRealmId}, chosen.vendor);
+      } else {
+        const warning = document.createElement('p');
+        warning.style.cssText = 'font-size:11px;color:#b45309;margin:8px 0;';
+        warning.textContent = 'Draft Bill creation is unavailable: all invoice/PO lines, totals and tax must pass the strict Sandbox checks.';
+        matchPanel.append(warning);
+      }
+    };
     if (exactPoMatches.length === 1) {
-      renderPoLineComparison(invoice, exactPoMatches[0]);
+      useSelectedPo(exactPoMatches[0]);
+    } else if (poMatches.length) {
+      const chooser = document.createElement('div');
+      chooser.style.cssText = 'margin:8px 0;padding:10px;border:1px solid #fcd34d;border-radius:9px;background:#fffbeb;';
+      const label = document.createElement('label');
+      label.textContent = invoicePoNumber ? 'Select the matching QuickBooks PO' : 'Invoice PO number was not extracted. Confirm the matching PO manually.';
+      label.style.cssText = 'display:block;font-size:11px;font-weight:700;color:#92400e;margin-bottom:6px;';
+      const select = document.createElement('select');
+      select.style.cssText = 'width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#172033;font-size:12px;';
+      poMatches.forEach(po => {
+        const option = document.createElement('option');
+        option.value = po.id;
+        option.textContent = 'PO #' + (po.doc_number || po.id) + ' · ' + Number(po.total_amount || 0).toFixed(2) + ' · ' + (po.status || '');
+        select.append(option);
+      });
+      label.append(select);
+      const confirm = document.createElement('button');
+      confirm.type = 'button';
+      confirm.className = 'button button-outline';
+      confirm.textContent = 'Compare selected PO';
+      confirm.style.cssText = 'margin-top:7px;width:100%;';
+      confirm.addEventListener('click', () => {
+        const po = poMatches.find(item => item.id === select.value);
+        if (po) useSelectedPo(po);
+      });
+      chooser.append(label,confirm);
+      matchPanel.append(chooser);
     } else {
       const poNote = document.createElement('p');
       poNote.textContent = invoicePoNumber
-        ? (exactPoMatches.length > 1 ? 'More than one exact PO reference was found. Manual selection is required.' : 'No exact QuickBooks PO number match was found for ' + invoicePoNumber + '.')
-        : 'Invoice PO number was not detected. Select the correct PO manually before posting.';
+        ? (exactPoMatches.length > 1 ? 'More than one exact PO reference was found. Manual selection is required.' : 'No matching supplier PO was loaded.')
+        : 'Invoice PO number was not detected and no supplier POs are available to select.';
       poNote.style.cssText = 'font-size:11px;color:#b45309;margin:8px 0;';
       matchPanel.append(poNote);
     }
