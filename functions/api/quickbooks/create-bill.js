@@ -149,6 +149,6 @@ export async function onRequestPost({request,env}){
   return json({
     ok:true,
     bill:{id:String(createdBill.Id),doc_number:String(createdBill.DocNumber||invoiceNumber),txn_date:createdBill.TxnDate||date,total_amount:Number(createdBill.TotalAmt||0),balance:Number(createdBill.Balance||0),vendor_name:createdBill.VendorRef?.name||"",linked_transactions:Array.isArray(createdBill.LinkedTxn)?createdBill.LinkedTxn:[]},
-    message:"Draft Bill created in QuickBooks Sandbox. No payment was initiated."
+    message:"Bill created in QuickBooks Sandbox as an open payable. No payment was initiated."
   });
 }
