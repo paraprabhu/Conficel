@@ -83,7 +83,9 @@ export async function onRequestGet({request,env}) {
   } catch {
     return json({error:"QuickBooks authorization state is invalid. Please restart the connection."},400);
   }
-  if(!stateData?.userId||!stateData?.nonce||!Number.isFinite(stateData.exp)||stateData.exp<Date.now()) {
+  const allowedReturnPaths = new Set(["/in/","/uk/","/us/","/eu/","/ae/"]);
+  if(!stateData?.userId||!stateData?.nonce||!Number.isFinite(stateData.exp)||stateData.exp<Date.now()||
+     !allowedReturnPaths.has(stateData.returnPath)) {
     return json({error:"QuickBooks authorization expired. Please reconnect."},400);
   }
 
@@ -150,5 +152,5 @@ export async function onRequestGet({request,env}) {
   if(!db.ok) {
     return json({error:"QuickBooks authorized successfully, but ConfiCel could not securely save the connection. Apply the QuickBooks database migration and reconnect.",details:await db.text().then(t=>t.slice(0,500))},503);
   }
-  return redirect("/in/?quickbooks=connected",callbackUri);
+  return redirect(stateData.returnPath+"?quickbooks=connected",callbackUri);
 }
