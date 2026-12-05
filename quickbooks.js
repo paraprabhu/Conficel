@@ -21,6 +21,31 @@
     status.classList.toggle('error', isError);
   };
 
+  // QuickBooks records are held in memory only. Clear every user-specific value
+  // whenever the authenticated ConfiCel user changes or signs out.
+  let activeUserId = null;
+  function clearUserQuickBooksState() {
+    vendorRecords = [];
+    purchaseOrderRecords = [];
+    billRecords = [];
+    latestInvoice = null;
+    [companyButton, vendorsButton, vendorsPanel, purchaseOrdersButton,
+      purchaseOrdersPanel, billsButton, billsPanel, matchPanel].forEach(element => {
+      if (element) element.remove();
+    });
+    companyButton = null;
+    vendorsButton = null;
+    vendorsPanel = null;
+    purchaseOrdersButton = null;
+    purchaseOrdersPanel = null;
+    billsButton = null;
+    billsPanel = null;
+    matchPanel = null;
+    button.textContent = 'Connect QuickBooks';
+    button.disabled = false;
+    setStatus('QuickBooks connection not checked for this account.');
+  }
+
   async function getSession() {
     const {data, error} = await window.conficelSupabase.auth.getSession();
     if (error) throw error;
@@ -31,6 +56,12 @@
   async function refreshStatus() {
     try {
       const session = await getSession();
+      const sessionUserId = session.user?.id || null;
+      if (!sessionUserId) throw new Error('Your ConfiCel session is missing its user identity. Please sign in again.');
+      if (activeUserId !== sessionUserId) {
+        clearUserQuickBooksState();
+        activeUserId = sessionUserId;
+      }
       const response = await fetch('/api/quickbooks/status', {
         headers:{authorization:'Bearer '+session.access_token},
         cache:'no-store'
@@ -96,9 +127,9 @@
         }
         if (latestInvoice) renderInvoiceMatches(latestInvoice);
       } else {
+        // Do not leave another account's controls or records visible after an account switch.
+        clearUserQuickBooksState();
         setStatus('Not connected. Connect your QuickBooks Online sandbox to continue.');
-        button.textContent = 'Connect QuickBooks';
-        button.disabled = false;
       }
     } catch (error) {
       setStatus(error.message || 'Could not check QuickBooks connection.', true);
@@ -453,8 +484,17 @@
   });
 
   window.conficelSupabase.auth.onAuthStateChange((_event, session) => {
-    if (session?.access_token) refreshStatus();
-    else {
+    const nextUserId = session?.user?.id || null;
+    if (nextUserId !== activeUserId) {
+      clearUserQuickBooksState();
+      activeUserId = nextUserId;
+    }
+    if (session?.access_token) {
+      // Defer the fetch until Supabase has finished its auth-state transition.
+      Promise.resolve().then(() => refreshStatus());
+    } else {
+      clearUserQuickBooksState();
+      activeUserId = null;
       button.disabled = false;
       button.textContent = 'Connect QuickBooks';
       setStatus('Sign in to ConfiCel before connecting QuickBooks.');
