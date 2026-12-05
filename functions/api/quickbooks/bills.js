@@ -81,7 +81,7 @@ export async function onRequestGet({request,env}){
     max_results:Number(result.maxResults||records.length),
     count:records.length,
     has_more:records.length===100,
-    bills:bills.map(v=>({
+    bills:records.map(v=>({
       id:String(v.Id||""),
       doc_number:v.DocNumber||"",
       txn_date:v.TxnDate||"",
@@ -93,14 +93,6 @@ export async function onRequestGet({request,env}){
       currency:v.CurrencyRef?.name||v.CurrencyRef?.value||"",
       status:Number(v.Balance||0)<=0?"Paid":Number(v.Balance||0)<Number(v.TotalAmt||0)?"Partially paid":"Unpaid",
       memo:v.PrivateNote||""
-      company_name:v.CompanyName||"",
-      email:v.PrimaryEmailAddr?.Address||"",
-      phone:v.PrimaryPhone?.FreeFormNumber||"",
-      active:v.Active!==false,
-      balance:Number.isFinite(Number(v.Balance))?Number(v.Balance):0,
-      currency:v.CurrencyRef?.name||v.CurrencyRef?.value||"",
-      city:v.BillAddr?.City||"",
-      country:v.BillAddr?.Country||""
     }))
   });
 }
