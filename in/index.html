@@ -50,6 +50,7 @@
         <button class="button button-primary auth-edit-profile-button" id="auth-edit-profile" type="button">Edit profile</button>
         <button class="button button-primary" id="open-account-billing" type="button">My Account · Billing &amp; Usage</button>
         <div class="quickbooks-account-link"><button class="button button-outline" id="quickbooks-connect-button" type="button">Connect QuickBooks</button><p id="quickbooks-connection-status" role="status" aria-live="polite">Checking QuickBooks connection…</p><p class="quickbooks-help-note">QuickBooks Online is no longer available in India. This connection is for customers with an existing QuickBooks Online company in a supported country. <a href="https://quickbooks.intuit.com/in/" target="_blank" rel="noopener noreferrer">View Intuit’s India availability notice</a>.</p></div>
+        <button class="button button-outline" id="open-transfer-settings" type="button">Integration &amp; Automation Settings</button>
         <button class="button button-outline" id="auth-resend" type="button" hidden>Resend verification email</button>
         <button class="button button-outline auth-signout-button" id="auth-signout" type="button">Sign out</button>
       </div>
@@ -227,6 +228,45 @@
     <section class="final-cta"><div class="section-wrap cta-inner"><div><div class="eyebrow">LESS TYPING. MORE CLARITY.</div><h2>Make documents work for you.</h2><p>Conficel is building a simpler path from business documents to structured data.</p></div><a class="button button-light" href="#workspace">Explore the workspace <span>→</span></a></div></section>
   </main>
   <footer class="site-footer"><a class="brand" href="#"><span class="brand-mark">C</span><span>confi<span class="brand-accent">cel</span></span></a><span>Tools that simplify work.</span><span>© <span id="year"></span> Conficel</span></footer>
+  <section class="transfer-settings-modal" id="transfer-settings-modal" hidden aria-labelledby="transfer-settings-title" role="dialog" aria-modal="true">
+    <div class="transfer-settings-backdrop" data-transfer-close></div>
+    <div class="transfer-settings-dialog">
+      <button class="transfer-settings-close" type="button" data-transfer-close aria-label="Close">×</button>
+      <div class="eyebrow">ACCOUNT SETTINGS</div>
+      <h2 id="transfer-settings-title">Integration &amp; automation</h2>
+      <p class="transfer-settings-intro">Choose how invoices should move from ConfiCel to your accounting software. These preferences are saved to your account.</p>
+      <form id="transfer-settings-form">
+        <fieldset>
+          <legend>Default transfer method</legend>
+          <label class="transfer-choice"><input type="radio" name="transfer_mode" value="manual" checked><span><strong>Manual transfer</strong><small>Review each invoice and click Send to QuickBooks.</small></span><em>Available now</em></label>
+          <label class="transfer-choice"><input type="radio" name="transfer_mode" value="approval"><span><strong>Approval-based transfer</strong><small>Review and approve invoices before they are transferred.</small></span><em>Preference saved · workflow coming next</em></label>
+          <label class="transfer-choice transfer-choice-disabled"><input type="radio" name="transfer_mode" value="automatic" disabled><span><strong>Rule-based automatic transfer</strong><small>Automatically transfer invoices that pass every configured check.</small></span><em>Coming soon</em></label>
+        </fieldset>
+        <fieldset>
+          <legend>Accounting destination</legend>
+          <label class="transfer-field" for="transfer-accounting-platform">Preferred software
+            <select id="transfer-accounting-platform" name="accounting_platform">
+              <option value="quickbooks">QuickBooks Online</option>
+              <option value="xero" disabled>Xero — coming soon</option>
+            </select>
+          </label>
+        </fieldset>
+        <fieldset>
+          <legend>Invoice validation preferences</legend>
+          <label class="transfer-check"><input type="checkbox" name="require_po_match" checked><span>Require a matching purchase order</span></label>
+          <label class="transfer-check"><input type="checkbox" name="duplicate_check" checked><span>Check for duplicate invoices</span></label>
+          <label class="transfer-check"><input type="checkbox" name="validate_line_items" checked><span>Validate line items, quantities and prices</span></label>
+          <label class="transfer-check"><input type="checkbox" name="require_approved_supplier"><span>Only transfer invoices from approved suppliers</span></label>
+        </fieldset>
+        <p class="transfer-settings-note">For now, these settings save your preferences only. Actual transfer remains a separate, user-initiated action. Automatic posting is not enabled, and no accounting entry is created by saving these settings.</p>
+        <p id="transfer-settings-message" class="transfer-settings-message" role="status" aria-live="polite"></p>
+        <button class="button button-primary" id="transfer-settings-save" type="submit">Save preferences</button>
+      </form>
+    </div>
+  </section>
+  <style>
+    .transfer-settings-modal[hidden]{display:none!important}.transfer-settings-modal{position:fixed;inset:0;z-index:10050;display:grid;place-items:center;padding:18px}.transfer-settings-backdrop{position:absolute;inset:0;background:rgba(2,10,24,.78);backdrop-filter:blur(5px)}.transfer-settings-dialog{position:relative;width:min(620px,100%);max-height:min(88vh,850px);overflow:auto;background:#fff;color:#172033;border-radius:20px;padding:26px;box-shadow:0 24px 80px #0008}.transfer-settings-dialog h2{font-size:25px;font-weight:800;margin:8px 0}.transfer-settings-intro{font-size:13px;color:#64748b;line-height:1.6;margin:0 0 18px}.transfer-settings-close{position:absolute;right:14px;top:12px;border:0;background:#eef2f7;border-radius:50%;width:34px;height:34px;font-size:23px;cursor:pointer}.transfer-settings-dialog fieldset{border:1px solid #dbe3ed;border-radius:13px;padding:13px;margin:13px 0}.transfer-settings-dialog legend{font-size:12px;font-weight:800;color:#334155;padding:0 5px}.transfer-choice{display:flex;align-items:flex-start;gap:10px;padding:10px 3px;border-bottom:1px solid #edf1f5;cursor:pointer}.transfer-choice:last-child{border-bottom:0}.transfer-choice input,.transfer-check input{margin-top:3px;accent-color:#059669}.transfer-choice span{display:grid;gap:3px;flex:1}.transfer-choice strong{font-size:13px}.transfer-choice small{font-size:11px;color:#64748b;line-height:1.45}.transfer-choice em{font-style:normal;font-size:10px;color:#64748b;text-align:right}.transfer-choice-disabled{opacity:.58;cursor:not-allowed}.transfer-field{display:grid;gap:7px;font-size:12px;font-weight:700}.transfer-field select{border:1px solid #cbd5e1;border-radius:9px;padding:10px;background:#fff;color:#172033}.transfer-check{display:flex;align-items:center;gap:9px;padding:7px 2px;font-size:12px;color:#334155}.transfer-settings-note{font-size:11px;line-height:1.55;color:#92400e;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:10px}.transfer-settings-message{font-size:12px;color:#047857;min-height:18px}.transfer-settings-message[data-state="error"]{color:#b91c1c}.transfer-settings-dialog button:disabled{opacity:.6;cursor:wait}@media(max-width:520px){.transfer-settings-dialog{padding:20px 16px}.transfer-choice{flex-wrap:wrap}.transfer-choice em{margin-left:27px;text-align:left}}
+  </style>
   <section class="auth-modal" id="auth-modal" hidden aria-labelledby="auth-title" role="dialog" aria-modal="true">
     <div class="auth-backdrop" data-auth-close></div>
     <div class="auth-dialog">
@@ -327,6 +367,7 @@
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <script src="../payments.js"></script>
   <script src="../quickbooks.js?v=20261205-1"></script>
+  <script src="../transfer-settings.js?v=20261205-1"></script>
   <script src="../app.js"></script>
 <script>if(window.lucide){window.lucide.createIcons();}</script>
 </body>
