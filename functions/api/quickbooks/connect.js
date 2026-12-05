@@ -25,7 +25,7 @@ async function sign(value, key) {
 
 export async function onRequestGet({request, env}) {
   if (!env.INTUIT_CLIENT_ID || !env.INTUIT_CLIENT_SECRET || !env.INTUIT_TOKEN_ENCRYPTION_KEY ||
-      !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) {
+      !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY || !env.SUPABASE_SERVICE_ROLE_KEY) {
     return json({error:"QuickBooks connection is not configured. Required server secrets are missing."},503);
   }
   const authorization = request.headers.get("authorization") || "";
@@ -40,9 +40,22 @@ export async function onRequestGet({request, env}) {
   if (!user?.id || !user.email_confirmed_at) return json({error:"Please verify your ConfiCel email before connecting QuickBooks."},403);
 
   const key = await signingKey(env.INTUIT_TOKEN_ENCRYPTION_KEY);
+  const nonce=crypto.randomUUID();
+  const expiresAt=new Date(Date.now()+10*60*1000).toISOString();
   const statePayload = base64url(new TextEncoder().encode(JSON.stringify({
-    userId:user.id, nonce:crypto.randomUUID(), exp:Date.now()+10*60*1000
+    userId:user.id, nonce, exp:Date.parse(expiresAt)
   })));
+  const stateRecord=await fetch(env.SUPABASE_URL.replace(/\/$/,"")+"/rest/v1/quickbooks_oauth_states",{
+    method:"POST",
+    headers:{
+      apikey:env.SUPABASE_SERVICE_ROLE_KEY,
+      authorization:"Bearer "+env.SUPABASE_SERVICE_ROLE_KEY,
+      "content-type":"application/json",
+      Prefer:"return=minimal"
+    },
+    body:JSON.stringify({nonce,user_id:user.id,expires_at:expiresAt})
+  });
+  if(!stateRecord.ok) return json({error:"Could not start a secure QuickBooks connection. Apply the latest QuickBooks OAuth database migration and try again."},503);
   const signature = await sign(statePayload,key);
   const state = statePayload+"."+signature;
   const params = new URLSearchParams({
