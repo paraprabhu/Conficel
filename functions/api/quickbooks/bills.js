@@ -23,7 +23,7 @@ async function decrypt(value,key){
 }
 export async function onRequestGet({request,env}){
   if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY||!env.SUPABASE_SERVICE_ROLE_KEY||!env.INTUIT_TOKEN_ENCRYPTION_KEY){
-    return json({error:"QuickBooks QuickBooks bill lookup is not configured."},503);
+    return json({error:"QuickBooks bill lookup is not configured."},503);
   }
   const bearer=(request.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
   if(!bearer) return json({error:"Sign in required."},401);
@@ -49,7 +49,7 @@ export async function onRequestGet({request,env}){
   const rows=await lookup.json();
   if(!Array.isArray(rows)||rows.length!==1) return json({error:"This QuickBooks company is not connected to your ConfiCel account."},404);
   const row=rows[0];
-  if(row.environment!=="development") return json({error:"Supplier sync is restricted to the QuickBooks sandbox during testing."},409);
+  if(row.environment!=="development") return json({error:"This endpoint is restricted to the QuickBooks sandbox during testing."},409);
   if(!row.access_token_expires_at||Date.parse(row.access_token_expires_at)<=Date.now()+60000){
     return json({error:"QuickBooks access token needs refreshing.",code:"refresh_required"},409);
   }
@@ -75,12 +75,12 @@ export async function onRequestGet({request,env}){
     },502);
   }
   const result=payload?.QueryResponse||{};
-  const bills=Array.isArray(result.Bill)?result.Bill:[];
+  const records=Array.isArray(result.Bill)?result.Bill:[];
   return json({
     start_position:Number(result.startPosition||start),
-    max_results:Number(result.maxResults||bills.length),
-    count:bills.length,
-    has_more:bills.length===100,
+    max_results:Number(result.maxResults||records.length),
+    count:records.length,
+    has_more:records.length===100,
     bills:bills.map(v=>({
       id:String(v.Id||""),
       doc_number:v.DocNumber||"",
