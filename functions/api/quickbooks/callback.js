@@ -1,7 +1,7 @@
 const json = (body, status=200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type":"application/json; charset=utf-8", "cache-control":"no-store" }
 });
-const REDIRECT_URI = "https://conficel.com/api/quickbooks/callback";
+const redirectUri = (env) => {\n  const value = String(env.INTUIT_REDIRECT_URI || "").trim();\n  if (!value) throw new Error("INTUIT_REDIRECT_URI is not configured for this environment.");\n  const parsed = new URL(value);\n  if (parsed.protocol !== "https:" || parsed.pathname !== "/api/quickbooks/callback" || parsed.search || parsed.hash) {\n    throw new Error("INTUIT_REDIRECT_URI must be an HTTPS callback URL ending in /api/quickbooks/callback.");\n  }\n  return parsed.toString().replace(/\\/$/, "");\n};
 const HKDF_SALT = new TextEncoder().encode("ConfiCel QuickBooks OAuth v1");
 
 function fromBase64(value) {
@@ -39,20 +39,20 @@ function cookieValue(request,name) {
   const part=raw.split(";").map(x=>x.trim()).find(x=>x.startsWith(name+"="));
   return part ? part.slice(name.length+1) : "";
 }
-function redirect(path) {
+function redirect(path, callbackUri) {
   return new Response(null,{status:303,headers:{
-    location:new URL(path,REDIRECT_URI).toString(),
+    location:new URL(path,callbackUri).toString(),
     "cache-control":"no-store",
     "set-cookie":"qb_oauth_state=; Max-Age=0; Path=/api/quickbooks/callback; HttpOnly; Secure; SameSite=Lax"
   }});
 }
 export async function onRequestGet({request,env}) {
-  const url=new URL(request.url);
+  let callbackUri;\n  try { callbackUri = redirectUri(env); }\n  catch { return json({error:"QuickBooks redirect URI is not configured correctly for this environment."},503); }\n  const url=new URL(request.url);
   const code=url.searchParams.get("code")||"";
   const state=url.searchParams.get("state")||"";
   const realmId=url.searchParams.get("realmId")||"";
   const oauthError=url.searchParams.get("error");
-  if(oauthError) return redirect("/in/?quickbooks=cancelled");
+  if(oauthError) return redirect("/in/?quickbooks=cancelled",callbackUri);
   if(!env.INTUIT_CLIENT_ID||!env.INTUIT_CLIENT_SECRET||!env.INTUIT_TOKEN_ENCRYPTION_KEY||
      !env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY) {
     return json({error:"QuickBooks callback is not configured on the server."},503);
@@ -100,7 +100,7 @@ export async function onRequestGet({request,env}) {
   const tokenResponse=await fetch("https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer",{
     method:"POST",
     headers:{authorization:"Basic "+basic,accept:"application/json","content-type":"application/x-www-form-urlencoded"},
-    body:new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:REDIRECT_URI})
+    body:new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:callbackUri})
   });
   const tokens=await tokenResponse.json().catch(()=>null);
   if(!tokenResponse.ok||!tokens?.access_token||!tokens?.refresh_token) {
@@ -139,5 +139,5 @@ export async function onRequestGet({request,env}) {
   if(!db.ok) {
     return json({error:"QuickBooks authorized successfully, but ConfiCel could not securely save the connection. Apply the QuickBooks database migration and reconnect.",details:await db.text().then(t=>t.slice(0,500))},503);
   }
-  return redirect("/in/?quickbooks=connected");
+  return redirect("/in/?quickbooks=connected",callbackUri);
 }
