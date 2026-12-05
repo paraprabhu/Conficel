@@ -5,6 +5,8 @@
 
   let companyButton = null;
   let vendorsButton = null;
+  let vendorsPanel = null;
+  let vendorRecords = [];
 
   const setStatus = (message, isError=false) => {
     status.textContent = message;
@@ -47,6 +49,14 @@
           vendorsButton.textContent = 'Load supplier records';
           companyButton.insertAdjacentElement('afterend', vendorsButton);
           vendorsButton.addEventListener('click', () => loadVendors(connection?.realm_id));
+        }
+        if (!vendorsPanel) {
+          vendorsPanel = document.createElement('section');
+          vendorsPanel.className = 'quickbooks-vendors-panel';
+          vendorsPanel.hidden = true;
+          vendorsPanel.setAttribute('aria-label', 'QuickBooks supplier records');
+          vendorsPanel.style.cssText = 'margin-top:10px;padding:12px;border:1px solid rgba(100,116,139,.28);border-radius:12px;background:rgba(255,255,255,.96);color:#172033;max-height:280px;overflow:auto;';
+          vendorsButton.insertAdjacentElement('afterend', vendorsPanel);
         }
       } else {
         setStatus('Not connected. Connect your QuickBooks Online sandbox to continue.');
@@ -102,6 +112,60 @@
     }
   }
 
+  function renderVendors(result) {
+    if (!vendorsPanel) return;
+    vendorsPanel.replaceChildren();
+    const heading = document.createElement('div');
+    heading.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px;';
+    const title = document.createElement('strong');
+    title.textContent = 'QuickBooks suppliers (' + result.count + ')';
+    title.style.cssText = 'font-size:13px;color:#172033;';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = 'Hide';
+    close.className = 'button button-outline';
+    close.style.cssText = 'padding:5px 10px;min-height:28px;font-size:12px;';
+    close.addEventListener('click', () => { vendorsPanel.hidden = true; });
+    heading.append(title, close);
+    vendorsPanel.append(heading);
+
+    if (!vendorRecords.length) {
+      const empty = document.createElement('p');
+      empty.textContent = 'No supplier records were returned by this QuickBooks company.';
+      empty.style.cssText = 'font-size:12px;color:#64748b;margin:8px 0;';
+      vendorsPanel.append(empty);
+    } else {
+      vendorRecords.forEach(vendor => {
+        const item = document.createElement('article');
+        item.style.cssText = 'padding:9px 0;border-top:1px solid #e2e8f0;';
+        const name = document.createElement('div');
+        name.textContent = vendor.display_name || 'Unnamed supplier';
+        name.style.cssText = 'font-size:13px;font-weight:700;color:#172033;overflow-wrap:anywhere;';
+        const meta = document.createElement('div');
+        meta.textContent = [
+          vendor.email,
+          vendor.phone,
+          vendor.city,
+          vendor.active ? 'Active' : 'Inactive'
+        ].filter(Boolean).join(' · ');
+        meta.style.cssText = 'font-size:11px;color:#64748b;margin-top:3px;overflow-wrap:anywhere;';
+        const balance = document.createElement('div');
+        balance.textContent = 'Balance: ' + (vendor.currency ? vendor.currency + ' ' : '') +
+          Number(vendor.balance || 0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+        balance.style.cssText = 'font-size:11px;color:#334155;margin-top:3px;';
+        item.append(name, meta, balance);
+        vendorsPanel.append(item);
+      });
+    }
+    if (result.has_more) {
+      const note = document.createElement('p');
+      note.textContent = 'Showing the first ' + result.count + ' suppliers. More records are available.';
+      note.style.cssText = 'font-size:11px;color:#64748b;margin:8px 0 0;';
+      vendorsPanel.append(note);
+    }
+    vendorsPanel.hidden = false;
+  }
+
   async function loadVendors(realmId) {
     if (!realmId || !vendorsButton) return;
     vendorsButton.disabled = true;
@@ -132,9 +196,9 @@
         result = await response.json().catch(() => ({}));
       }
       if (!response.ok || !Array.isArray(result.vendors)) throw new Error(result.error || 'Could not retrieve supplier records.');
-      const names = result.vendors.slice(0, 5).map(v => v.display_name).filter(Boolean);
-      const preview = names.length ? ' Examples: ' + names.join(', ') + (result.count > 5 ? '…' : '') : '';
-      setStatus('QuickBooks supplier query successful: ' + result.count + ' supplier(s) on this page.' + preview);
+      vendorRecords = result.vendors;
+      renderVendors(result);
+      setStatus('QuickBooks supplier query successful: ' + result.count + ' supplier(s) retrieved on this page.');
       vendorsButton.textContent = result.has_more ? 'Refresh first 100 suppliers' : 'Refresh supplier records';
     } catch (error) {
       setStatus(error.message || 'Supplier lookup failed.', true);
