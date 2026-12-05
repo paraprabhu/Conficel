@@ -136,7 +136,7 @@ export async function onRequestPost({request,env}){
     VendorRef:{value:vendorId},
     DocNumber:invoiceNumber,
     TxnDate:date,
-    PrivateNote:"Created from ConfiCel reviewed invoice "+invoiceNumber+"; linked to QuickBooks PO "+String(po.DocNumber||poId)+".",
+    PrivateNote:"Created from ConfiCel reviewed invoice "+invoiceNumber+"; PO link requested for QuickBooks PO "+String(po.DocNumber||poId)+".",
     Line:billLines,
     LinkedTxn:[{TxnId:String(po.Id),TxnType:"PurchaseOrder"}]
   };
@@ -146,9 +146,14 @@ export async function onRequestPost({request,env}){
     const fault=created.payload?.Fault?.Error?.[0];
     return json({error:"QuickBooks did not create the Draft Bill. No successful transfer was confirmed.",intuit_code:fault?.code||null,intuit_message:fault?.Message||null,intuit_detail:fault?.Detail||null},502);
   }
+  const links = Array.isArray(createdBill.LinkedTxn) ? createdBill.LinkedTxn : [];
+  const lineLinks = (Array.isArray(createdBill.Line) ? createdBill.Line : []).flatMap(line => Array.isArray(line.LinkedTxn) ? line.LinkedTxn : []);
+  const linkedToPo = [...links, ...lineLinks].some(link => link.TxnType === "PurchaseOrder" && String(link.TxnId) === String(po.Id));
   return json({
     ok:true,
-    bill:{id:String(createdBill.Id),doc_number:String(createdBill.DocNumber||invoiceNumber),txn_date:createdBill.TxnDate||date,total_amount:Number(createdBill.TotalAmt||0),balance:Number(createdBill.Balance||0),vendor_name:createdBill.VendorRef?.name||"",linked_transactions:Array.isArray(createdBill.LinkedTxn)?createdBill.LinkedTxn:[]},
-    message:"Bill created in QuickBooks Sandbox as an open payable. No payment was initiated."
+    bill:{id:String(createdBill.Id),doc_number:String(createdBill.DocNumber||invoiceNumber),txn_date:createdBill.TxnDate||date,total_amount:Number(createdBill.TotalAmt||0),balance:Number(createdBill.Balance||0),vendor_name:createdBill.VendorRef?.name||"",linked_transactions:links,linked_to_po:linkedToPo},
+    message:linkedToPo
+      ? "Bill created in QuickBooks Sandbox as an open payable and PO link confirmed. No payment was initiated."
+      : "Bill was created in QuickBooks Sandbox as an open payable, but the API response did not confirm the PO link. Verify the Bill in QuickBooks before proceeding. No payment was initiated."
   });
 }
