@@ -7,7 +7,10 @@ async function decryptKey(secret){
   const raw=fromBase64(secret);
   if(raw.length!==32) throw new Error("Invalid token encryption key.");
   const master=await crypto.subtle.importKey("raw",raw,"HKDF",false,["deriveKey"]);
-  return crypto.subtle.deriveKey({name:"HKDF",hash:"SHA-256",salt:HKDF_SALT,info:new TextEncoder().encode("oauth-token-encryption")},{name:"AES-GCM",length:256},false,["decrypt"]);
+  return crypto.subtle.deriveKey(
+    {name:"HKDF",hash:"SHA-256",salt:HKDF_SALT,info:new TextEncoder().encode("oauth-token-encryption")},
+    master,{name:"AES-GCM",length:256},false,["decrypt"]
+  );
 }
 async function decrypt(value,key){
   const all=fromBase64(value);
