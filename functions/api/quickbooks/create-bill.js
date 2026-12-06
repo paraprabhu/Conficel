@@ -17,12 +17,64 @@ async function decrypt(value,key){
 }
 const norm=value=>String(value||"").toLowerCase().replace(/&/g," and ").replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
 const money=value=>{const n=Number(String(value??"").replace(/[^0-9.-]/g,""));return Number.isFinite(n)?n:null;};
-function invoiceDate(value){
-  const s=String(value||"").trim();
-  let m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if(m){const month=Number(m[1]),day=Number(m[2]),year=Number(m[3]);if(month<1||month>12||day<1||day>31)return null;return year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");}
-  m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if(m)return s;
+function validCalendarDate(year,month,day){
+  if(!Number.isInteger(year)||year<1900||year>2200||month<1||month>12||day<1||day>31)return null;
+  const date=new Date(Date.UTC(year,month-1,day));
+  if(date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)return null;
+  return year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
+}
+function invoiceDate(value,invoice={}){
+  // OCR/extraction providers may return a plain string, a structured value,
+  // an ISO timestamp, or a localized date. Normalize only the invoice date;
+  // never substitute a due date, order date, or the current date.
+  if(value&&typeof value==="object"&&!Array.isArray(value)){
+    value=value.iso||value.value||value.date||value.text||value.raw||"";
+  }
+  if(typeof value==="number"&&Number.isFinite(value)){
+    // Excel serial dates are accepted only in a realistic calendar range.
+    if(value>=20000&&value<=80000){
+      const d=new Date(Date.UTC(1899,11,30)+Math.trunc(value)*86400000);
+      return validCalendarDate(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate());
+    }
+    // Unix timestamps (seconds or milliseconds).
+    if(value>1000000000){
+      const d=new Date(value<100000000000?value*1000:value);
+      if(!Number.isNaN(d.getTime()))return validCalendarDate(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate());
+    }
+  }
+  let s=String(value??"").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g,"").trim();
+  if(!s)return null;
+  s=s.replace(/^(?:invoice|tax invoice|bill)\s*date\s*[:#-]?\s*/i,"").trim();
+  // ISO date or timestamp (timezone/time component does not change the printed date).
+  let m=s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[Tt\s].*)?$/);
+  if(m)return validCalendarDate(Number(m[1]),Number(m[2]),Number(m[3]));
+  // Compact YYYYMMDD.
+  m=s.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if(m)return validCalendarDate(Number(m[1]),Number(m[2]),Number(m[3]));
+  // Dates with a written month: 6 Nov 2026, Nov 6 2026, 6 November, 2026.
+  const months={jan:1,january:1,feb:2,february:2,mar:3,march:3,apr:4,april:4,may:5,jun:6,june:6,jul:7,july:7,aug:8,august:8,sep:9,sept:9,september:9,oct:10,october:10,nov:11,november:11,dec:12,december:12};
+  const monthPattern="(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
+  m=s.match(new RegExp("^(\\d{1,2})[\\s,./-]+"+monthPattern+"[\\s,./-]+(\\d{4})$","i"));
+  if(m)return validCalendarDate(Number(m[3]),months[m[2].toLowerCase()],Number(m[1]));
+  m=s.match(new RegExp("^"+monthPattern+"[\\s,./-]+(\\d{1,2})(?:st|nd|rd|th)?[,]?[\\s,./-]+(\\d{4})$","i"));
+  if(m)return validCalendarDate(Number(m[4]),months[m[1].toLowerCase()],Number(m[2]));
+  // Numeric local dates: infer order from unambiguous values first, then the
+  // invoice's country/currency. This avoids relying on the server's locale.
+  m=s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$/);
+  if(m){
+    let a=Number(m[1]),b=Number(m[2]),year=Number(m[3]);
+    if(year<100)year+=year<70?2000:1900;
+    const locale=String(invoice.countryOrJurisdiction||invoice.country||invoice.region||"").toLowerCase();
+    const currency=String(invoice.currency||"").toUpperCase();
+    let dayFirst;
+    if(a>12&&b<=12)dayFirst=true;
+    else if(b>12&&a<=12)dayFirst=false;
+    else if(/india|united kingdom|\buk\b|europe|australia|new zealand|singapore|south africa/.test(locale)||["INR","GBP","EUR","AUD","NZD","SGD","ZAR"].includes(currency))dayFirst=true;
+    else if(/united states|\busa\b|\bus\b|canada/.test(locale)||currency==="USD")dayFirst=false;
+    else if(a<=12&&b<=12)return null; // genuinely ambiguous: ask for confirmation
+    else return null;
+    return dayFirst?validCalendarDate(year,b,a):validCalendarDate(year,a,b);
+  }
   return null;
 }
 async function qboRequest(url,token,init={}){
@@ -49,7 +101,7 @@ export async function onRequestPost({request,env}){
     return json({error:"A QuickBooks company, selected PO, matched supplier and invoice number are required."},400);
   if(!/^[a-zA-Z0-9._-]+$/.test(invoiceNumber))
     return json({error:"Invoice number contains unsupported characters. Review it before creating the Bill."},400);
-  const date=invoiceDate(invoice.invoiceDate);
+  const date=invoiceDate(invoice.invoiceDate,invoice);
   if(!date)return json({error:"Invoice date is missing or ambiguous. Enter it in MM/DD/YYYY or YYYY-MM-DD format."},400);
   const connectionUrl=base+"/rest/v1/quickbooks_connections?select=realm_id,environment,access_token_encrypted,access_token_expires_at&user_id=eq."+encodeURIComponent(user.id)+"&realm_id=eq."+encodeURIComponent(realmId)+"&limit=1";
   const lookup=await fetch(connectionUrl,{headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:"Bearer "+env.SUPABASE_SERVICE_ROLE_KEY}});
