@@ -13,9 +13,56 @@
   let file = null;
   let extractedRows = [];
   let extractedDocument = null;
+  let originalPreviewUrl = null;
   document.getElementById('year').textContent = new Date().getFullYear();
 
   // The selected document is sent securely to the server-side OpenAI parser after sign-in and token reservation.
+  function clearOriginalPreviewUrl() {
+    if (originalPreviewUrl) URL.revokeObjectURL(originalPreviewUrl);
+    originalPreviewUrl = null;
+  }
+  function showOriginalDocumentPreview() {
+    const panel = document.getElementById('original-document-panel');
+    const stage = document.getElementById('original-document-stage');
+    const restore = document.getElementById('original-document-restore');
+    if (!panel || !stage || !file) return;
+    clearOriginalPreviewUrl();
+    originalPreviewUrl = URL.createObjectURL(file);
+    stage.replaceChildren();
+    const isPdf = file.type === 'application/pdf' || /\\.pdf$/i.test(file.name);
+    if (isPdf) {
+      const frame = document.createElement('iframe');
+      frame.src = originalPreviewUrl + '#toolbar=1&navpanes=0&view=FitH';
+      frame.title = 'Original uploaded PDF';
+      frame.className = 'original-document-frame';
+      stage.appendChild(frame);
+    } else {
+      const image = document.createElement('img');
+      image.src = originalPreviewUrl;
+      image.alt = 'Original uploaded document';
+      image.className = 'original-document-image';
+      stage.appendChild(image);
+    }
+    panel.hidden = false;
+    panel.classList.remove('is-minimized');
+    panel.classList.remove('is-dismissed');
+    if (restore) restore.hidden = true;
+  }
+  function minimizeOriginalPreview(minimized) {
+    const panel = document.getElementById('original-document-panel');
+    const restore = document.getElementById('original-document-restore');
+    if (!panel) return;
+    panel.classList.toggle('is-minimized', !!minimized);
+    if (restore) restore.hidden = false;
+  }
+  document.getElementById('original-document-minimize')?.addEventListener('click', () => minimizeOriginalPreview(true));
+  document.getElementById('original-document-restore')?.addEventListener('click', () => minimizeOriginalPreview(false));
+  document.getElementById('original-document-close')?.addEventListener('click', () => {
+    const panel = document.getElementById('original-document-panel');
+    const restore = document.getElementById('original-document-restore');
+    if (panel) panel.hidden = true;
+    if (restore) restore.hidden = false;
+  });
   function setMode(mode, documentType = (mode === 'cheque' ? 'cheque' : 'invoice')) {
     currentMode = mode;
     selectedDocumentType = documentType;
@@ -87,7 +134,12 @@
     const allowed = /\.(pdf|png|jpe?g|webp)$/i.test(candidate.name);
     if (!allowed) { alert('Please choose a PDF, JPG or PNG file.'); return; }
     if (candidate.size > maxBytes) { alert('Please choose a file smaller than 10 MB.'); return; }
+    clearOriginalPreviewUrl();
     file = candidate;
+    const originalPanel = document.getElementById('original-document-panel');
+    if (originalPanel) originalPanel.hidden = true;
+    const originalRestore = document.getElementById('original-document-restore');
+    if (originalRestore) originalRestore.hidden = true;
     resetProgress();
     extractedRows = [];
     extractedDocument = null;
@@ -101,6 +153,7 @@
   fileInput.addEventListener('change', event => showFile(event.target.files[0]));
   removeButton.addEventListener('click', () => {
     resetProgress();
+    clearOriginalPreviewUrl();
     file = null; extractedRows = []; extractedDocument = null; fileInput.value = ''; selectedFile.hidden = true; dropZone.hidden = false;
     extractButton.disabled = true; extractButton.textContent = 'Extract Document';
     setNotice('Choose a PDF, JPG, PNG or WEBP document to extract.');
@@ -108,6 +161,7 @@
   function clearCurrentDocument() {
     document.dispatchEvent(new CustomEvent('conficel:document-cleared'));
     resetProgress();
+    clearOriginalPreviewUrl();
     file = null;
     extractedRows = [];
     extractedDocument = null;
@@ -491,6 +545,7 @@
     const note = document.querySelector('.review-note');
     if (!body || !table) return;
     extractedDocument = data && typeof data === 'object' ? data : {};
+    showOriginalDocumentPreview();
     const remarksWrap = document.getElementById('invoice-remarks-wrap');
     if (remarksWrap) remarksWrap.hidden = false;
     if (currentMode === 'cheque' && extractedDocument.chequeDate) {
