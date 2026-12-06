@@ -17,6 +17,7 @@
 
   if (!button || !status || !window.conficelSupabase) return;
   let companyButton = null;
+  let disconnectButton = null;
   let vendorsButton = null;
   let vendorsPanel = null;
   let vendorRecords = [];
@@ -51,11 +52,12 @@
     autoLoadPromise = null;
     lastAutoSyncAt = 0;
     latestInvoice = null;
-    [companyButton, vendorsButton, vendorsPanel, purchaseOrdersButton,
+    [companyButton, disconnectButton, vendorsButton, vendorsPanel, purchaseOrdersButton,
       purchaseOrdersPanel, billsButton, billsPanel, matchPanel].forEach(element => {
       if (element) element.remove();
     });
     companyButton = null;
+    disconnectButton = null;
     vendorsButton = null;
     vendorsPanel = null;
     purchaseOrdersButton = null;
@@ -108,6 +110,53 @@
           companyButton.textContent = 'Test QuickBooks connection';
           button.insertAdjacentElement('afterend', companyButton);
           companyButton.addEventListener('click', () => loadCompanyInfo(connection?.realm_id));
+        }
+        if (!disconnectButton) {
+          disconnectButton = document.createElement('button');
+          disconnectButton.type = 'button';
+          disconnectButton.className = 'button button-outline';
+          disconnectButton.textContent = 'Disconnect QuickBooks';
+          disconnectButton.style.borderColor = '#dc9a9a';
+          disconnectButton.style.color = '#9b2c2c';
+          button.insertAdjacentElement('afterend', disconnectButton);
+          disconnectButton.addEventListener('click', async () => {
+            if (!activeRealmId) {
+              setStatus('No active QuickBooks company was found to disconnect.', true);
+              return;
+            }
+            const confirmed = window.confirm(
+              'Disconnect this QuickBooks company from your ConfiCel account? Your QuickBooks company and its records will not be deleted. You can connect again afterward.'
+            );
+            if (!confirmed) return;
+            disconnectButton.disabled = true;
+            disconnectButton.textContent = 'Disconnecting…';
+            setStatus('Disconnecting QuickBooks from this ConfiCel account…');
+            try {
+              const session = await getSession();
+              const response = await fetch('/api/quickbooks/disconnect', {
+                method:'POST',
+                headers:{
+                  authorization:'Bearer '+session.access_token,
+                  'content-type':'application/json'
+                },
+                body:JSON.stringify({realm_id:activeRealmId}),
+                cache:'no-store'
+              });
+              const result = await response.json().catch(() => ({}));
+              if (!response.ok || !result.disconnected) {
+                throw new Error(result.error || 'Could not disconnect QuickBooks.');
+              }
+              clearUserQuickBooksState();
+              activeUserId = session.user?.id || activeUserId;
+              setStatus('QuickBooks disconnected from this ConfiCel account. Select Connect QuickBooks to authorize it again.');
+            } catch (error) {
+              setStatus(error.message || 'Could not disconnect QuickBooks.', true);
+              if (disconnectButton) {
+                disconnectButton.disabled = false;
+                disconnectButton.textContent = 'Disconnect QuickBooks';
+              }
+            }
+          });
         }
         if (!vendorsButton) {
           vendorsButton = document.createElement('button');
