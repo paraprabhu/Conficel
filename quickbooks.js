@@ -33,6 +33,8 @@
   let quickbooksCreateBillPoNumber = '';
   let autoLoadedRealmId = null;
   let autoLoadPromise = null;
+  let lastAutoSyncAt = 0;
+  const AUTO_SYNC_INTERVAL_MS = 15 * 60 * 1000;
 
   const setStatus = (message, isError=false) => {
     status.textContent = message;
@@ -49,6 +51,7 @@
     activeRealmId = null;
     autoLoadedRealmId = null;
     autoLoadPromise = null;
+    lastAutoSyncAt = 0;
     latestInvoice = null;
     [companyButton, vendorsButton, vendorsPanel, purchaseOrdersButton,
       purchaseOrdersPanel, billsButton, billsPanel, matchPanel].forEach(element => {
@@ -94,7 +97,9 @@
       if (!response.ok) throw new Error(result.error || 'Could not check QuickBooks status.');
       if (result.connected) {
         const connection = result.connections?.[0];
-        activeRealmId = connection?.realm_id || null;
+        const nextRealmId = connection?.realm_id || null;
+        if (activeRealmId && nextRealmId !== activeRealmId) lastAutoSyncAt = 0;
+        activeRealmId = nextRealmId;
         setStatus('QuickBooks sandbox connection is active · Company ID ' + (connection?.realm_id || ''));
         button.textContent = 'QuickBooks connected';
         button.disabled = true;
@@ -700,9 +705,12 @@
 
   // Automatically load the connected company's supplier, PO and bill records.
   // Data remains in memory for the signed-in user and is cleared on account change/sign-out.
-  async function autoLoadQuickBooksRecords(realmId) {
-    if (!realmId || autoLoadedRealmId === realmId) return;
+  async function autoLoadQuickBooksRecords(realmId, force=false) {
+    if (!realmId) return;
     if (autoLoadPromise) return autoLoadPromise;
+    if (!force && lastAutoSyncAt && Date.now() - lastAutoSyncAt < AUTO_SYNC_INTERVAL_MS) return;
+    // Stamp the attempt before starting so a failed sync does not retry every minute.
+    lastAutoSyncAt = Date.now();
     autoLoadPromise = (async () => {
       setStatus('QuickBooks connected. Automatically syncing suppliers, purchase orders and bills…');
       const vendorsOk = await loadVendors(realmId);
@@ -710,15 +718,27 @@
       const billsOk = await loadAccountingRecords(realmId, 'bills', 'bills', billsButton, billsPanel);
       if (vendorsOk && posOk && billsOk) {
         autoLoadedRealmId = realmId;
-        setStatus('QuickBooks sync complete. ' + vendorRecords.length + ' suppliers, ' + purchaseOrderRecords.length + ' purchase orders and ' + billRecords.length + ' bills loaded. New invoices will be checked automatically.');
+        setStatus('QuickBooks sync complete · ' + vendorRecords.length + ' suppliers · ' + purchaseOrderRecords.length + ' purchase orders · ' + billRecords.length + ' bills. Automatically refreshed every 15 minutes while this workspace is active.');
         if (latestInvoice) renderInvoiceMatches(latestInvoice);
       } else {
-        setStatus('QuickBooks is connected, but one or more record syncs need attention. Use the Retry buttons to reload suppliers, purchase orders or bills.', true);
+        setStatus('QuickBooks sync was incomplete. Existing records are retained where available; automatic retry will occur in 15 minutes. You can also use the individual refresh buttons.', true);
       }
     })();
     try { await autoLoadPromise; }
     finally { autoLoadPromise = null; }
   }
+
+  // Keep accounting data fresh for long-running signed-in sessions. Avoid API
+  // traffic while the tab is hidden; refresh immediately when the user returns
+  // if the 15-minute freshness window has expired.
+  function refreshQuickBooksRecordsIfStale() {
+    if (!activeUserId || !activeRealmId || document.visibilityState !== 'visible') return;
+    if (!lastAutoSyncAt || Date.now() - lastAutoSyncAt >= AUTO_SYNC_INTERVAL_MS) {
+      autoLoadQuickBooksRecords(activeRealmId, true);
+    }
+  }
+  document.addEventListener('visibilitychange', refreshQuickBooksRecordsIfStale);
+  window.setInterval(refreshQuickBooksRecordsIfStale, 60 * 1000);
 
   button.addEventListener('click', async () => {
     button.disabled = true;
