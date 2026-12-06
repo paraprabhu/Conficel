@@ -57,7 +57,7 @@ function invoiceDate(value,invoice={}){
   m=s.match(new RegExp("^(\\d{1,2})[\\s,./-]+"+monthPattern+"[\\s,./-]+(\\d{4})$","i"));
   if(m)return validCalendarDate(Number(m[3]),months[m[2].toLowerCase()],Number(m[1]));
   m=s.match(new RegExp("^"+monthPattern+"[\\s,./-]+(\\d{1,2})(?:st|nd|rd|th)?[,]?[\\s,./-]+(\\d{4})$","i"));
-  if(m)return validCalendarDate(Number(m[4]),months[m[1].toLowerCase()],Number(m[2]));
+  if(m)return validCalendarDate(Number(m[3]),months[m[1].toLowerCase()],Number(m[2]));
   // Numeric local dates: infer order from unambiguous values first, then the
   // invoice's country/currency. This avoids relying on the server's locale.
   m=s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$/);
