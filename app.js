@@ -26,6 +26,8 @@
     const stage = document.getElementById('original-document-stage');
     const restore = document.getElementById('original-document-restore');
     if (!panel || !stage || !file) return;
+    const fileLabel = document.getElementById('original-document-name');
+    if (fileLabel) fileLabel.textContent = file.name;
     clearOriginalPreviewUrl();
     originalPreviewUrl = URL.createObjectURL(file);
     stage.replaceChildren();
