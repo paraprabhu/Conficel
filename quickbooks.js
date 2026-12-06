@@ -432,7 +432,16 @@
           response = await send();
           result = await response.json().catch(() => ({}));
         }
-        if (!response.ok || !result.ok || !result.bill) throw new Error(result.error || result.message || 'QuickBooks did not confirm the Bill creation.');
+        if (!response.ok || !result.ok || !result.bill) {
+          const diagnostics = [
+            result.error || result.message || 'QuickBooks did not confirm the Bill creation.',
+            result.intuit_code ? 'Intuit code: ' + result.intuit_code : '',
+            result.intuit_message ? 'Intuit message: ' + result.intuit_message : '',
+            result.intuit_detail ? 'Intuit detail: ' + result.intuit_detail : '',
+            result.code === 'refresh_required' ? 'The QuickBooks connection needs a token refresh.' : ''
+          ].filter(Boolean);
+          throw new Error(diagnostics.join(' · '));
+        }
         action.textContent = 'Bill created · #' + result.bill.doc_number;
         document.dispatchEvent(new CustomEvent('conficel:quickbooks-transfer-complete'));
         action.disabled = true;
@@ -445,7 +454,15 @@
         document.dispatchEvent(new CustomEvent('conficel:quickbooks-transfer-failed'));
         action.disabled = false;
         action.textContent = 'Retry Bill creation';
-        setStatus(error.message || 'Bill creation failed.', true);
+        const diagnostic = document.createElement('p');
+        diagnostic.setAttribute('role','alert');
+        diagnostic.style.cssText = 'font-size:12px;line-height:1.5;color:#9a3412;background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:10px;margin:8px 0 0;overflow-wrap:anywhere;';
+        diagnostic.textContent = 'QuickBooks Bill creation failed: ' + (error.message || 'No detailed response was returned. Check QuickBooks Sandbox before retrying to avoid duplicates.');
+        const previous = action.parentElement?.querySelector('[data-qbo-transfer-error]');
+        if (previous) previous.remove();
+        diagnostic.dataset.qboTransferError = 'true';
+        action.insertAdjacentElement('afterend', diagnostic);
+        setStatus(error.message || 'Bill creation failed. Verify QuickBooks before retrying.', true);
       }
     });
     matchPanel.append(action);
