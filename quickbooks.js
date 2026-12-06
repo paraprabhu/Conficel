@@ -31,6 +31,9 @@
   let billsPanel = null;
   let quickbooksCreateBillAction = null;
   let quickbooksCreateBillPoNumber = '';
+  let autoLoadPromise = null;
+  let lastAutoSyncAt = 0;
+  const AUTO_SYNC_INTERVAL_MS = 15 * 60 * 1000;
 
   const setStatus = (message, isError=false) => {
     status.textContent = message;
@@ -45,6 +48,8 @@
     purchaseOrderRecords = [];
     billRecords = [];
     activeRealmId = null;
+    autoLoadPromise = null;
+    lastAutoSyncAt = 0;
     latestInvoice = null;
     [companyButton, vendorsButton, vendorsPanel, purchaseOrdersButton,
       purchaseOrdersPanel, billsButton, billsPanel, matchPanel].forEach(element => {
@@ -90,7 +95,9 @@
       if (!response.ok) throw new Error(result.error || 'Could not check QuickBooks status.');
       if (result.connected) {
         const connection = result.connections?.[0];
-        activeRealmId = connection?.realm_id || null;
+        const nextRealmId = connection?.realm_id || null;
+        if (activeRealmId && nextRealmId !== activeRealmId) lastAutoSyncAt = 0;
+        activeRealmId = nextRealmId;
         setStatus('QuickBooks sandbox connection is active · Company ID ' + (connection?.realm_id || ''));
         button.textContent = 'QuickBooks connected';
         button.disabled = true;
@@ -144,9 +151,12 @@
         }
         if (!matchPanel) {
           matchPanel = createRecordsPanel('Invoice to QuickBooks matching');
-          billsPanel.insertAdjacentElement('afterend', matchPanel);
+          const extractionMatchStatus = document.getElementById('document-match-status');
+          if (extractionMatchStatus) extractionMatchStatus.insertAdjacentElement('afterend', matchPanel);
+          else billsPanel.insertAdjacentElement('afterend', matchPanel);
         }
         if (latestInvoice) renderInvoiceMatches(latestInvoice);
+        if (activeRealmId) autoLoadQuickBooksRecords(activeRealmId);
       } else {
         // Do not leave another account's controls or records visible after an account switch.
         clearUserQuickBooksState();
@@ -502,6 +512,10 @@
       (normalizeMatchText(record.vendor_name).length > 0 && (normalizeMatchText(record.vendor_name).includes(target) || target.includes(normalizeMatchText(record.vendor_name))));
     const poMatches = chosen ? purchaseOrderRecords.filter(relevant) : [];
     const billMatches = chosen ? billRecords.filter(relevant) : [];
+    document.dispatchEvent(new CustomEvent('conficel:quickbooks-po-suggestions', {detail:{
+      supplier:chosen?.vendor?.display_name || supplierName,
+      purchaseOrders:poMatches.map(po => ({poNumber:po.doc_number || po.id, total:po.total_amount, status:po.status}))
+    }}));
 
     const addSection = (label, records, kind) => {
       const section = document.createElement('div');
@@ -603,85 +617,148 @@
   }
 
   async function loadAccountingRecords(realmId, endpoint, property, control, panel) {
-    if (!realmId || !control) return;
+    if (!realmId || !control) return false;
     control.disabled = true;
     control.textContent = endpoint === 'bills' ? 'Loading bills…' : 'Loading purchase orders…';
     setStatus('Reading ' + (endpoint === 'bills' ? 'bills' : 'purchase orders') + ' from QuickBooks sandbox…');
     try {
       const session = await getSession();
-      const makeRequest = () => fetch('/api/quickbooks/' + endpoint + '?realm_id=' + encodeURIComponent(realmId) + '&start=1', {
-        headers:{authorization:'Bearer '+session.access_token}, cache:'no-store'
-      });
-      let response = await makeRequest();
-      let result = await response.json().catch(() => ({}));
-      if (response.status === 409 && result.code === 'refresh_required') {
-        const refresh = await fetch('/api/quickbooks/refresh', {
-          method:'POST',
-          headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
-          body:JSON.stringify({realm_id:realmId}), cache:'no-store'
+      const allRecords = [];
+      let start = 1, hasMore = true, pageCount = 0;
+      while (hasMore) {
+        const makeRequest = () => fetch('/api/quickbooks/' + endpoint + '?realm_id=' + encodeURIComponent(realmId) + '&start=' + start, {
+          headers:{authorization:'Bearer '+session.access_token}, cache:'no-store'
         });
-        const refreshed = await refresh.json().catch(() => ({}));
-        if (!refresh.ok) throw new Error(refreshed.error || 'Could not refresh the QuickBooks session.');
-        response = await makeRequest();
-        result = await response.json().catch(() => ({}));
+        let response = await makeRequest();
+        let result = await response.json().catch(() => ({}));
+        if (response.status === 409 && result.code === 'refresh_required') {
+          const refresh = await fetch('/api/quickbooks/refresh', {
+            method:'POST',
+            headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
+            body:JSON.stringify({realm_id:realmId}), cache:'no-store'
+          });
+          const refreshed = await refresh.json().catch(() => ({}));
+          if (!refresh.ok) throw new Error(refreshed.error || 'Could not refresh the QuickBooks session.');
+          response = await makeRequest();
+          result = await response.json().catch(() => ({}));
+        }
+        if (!response.ok || !Array.isArray(result[property])) throw new Error(result.error || 'Could not retrieve QuickBooks records.');
+        const pageRecords = result[property];
+        allRecords.push(...pageRecords);
+        pageCount++;
+        hasMore = result.has_more === true && pageRecords.length > 0;
+        const nextStart = Number(result.start_position || start) + pageRecords.length;
+        if (hasMore && (nextStart <= start || pageCount >= 100)) {
+          throw new Error('QuickBooks pagination stopped safely after ' + allRecords.length + ' records. Refresh again or contact support.');
+        }
+        start = nextStart;
       }
-      if (!response.ok || !Array.isArray(result[property])) throw new Error(result.error || 'Could not retrieve QuickBooks records.');
-      renderAccountingRecords(panel, endpoint === 'bills' ? 'QuickBooks bills' : 'QuickBooks purchase orders', result, result[property], endpoint);
-      if (endpoint === 'bills') billRecords = result[property];
-      else purchaseOrderRecords = result[property];
+      const combined = {count:allRecords.length, has_more:false, start_position:1, max_results:allRecords.length};
+      renderAccountingRecords(panel, endpoint === 'bills' ? 'QuickBooks bills' : 'QuickBooks purchase orders', combined, allRecords, endpoint);
+      if (endpoint === 'bills') billRecords = allRecords;
+      else purchaseOrderRecords = allRecords;
       if (latestInvoice) renderInvoiceMatches(latestInvoice);
-      setStatus('QuickBooks ' + (endpoint === 'bills' ? 'bill' : 'purchase order') + ' query successful: ' + result.count + ' record(s) retrieved.');
+      setStatus('QuickBooks ' + (endpoint === 'bills' ? 'bills' : 'purchase orders') + ' refreshed: ' + allRecords.length + ' record(s) across ' + pageCount + ' page(s).');
       control.textContent = endpoint === 'bills' ? 'Refresh bills' : 'Refresh purchase orders';
+      return true;
     } catch (error) {
       setStatus(error.message || 'QuickBooks record retrieval failed.', true);
       control.textContent = endpoint === 'bills' ? 'Retry bill retrieval' : 'Retry purchase order retrieval';
+      return false;
     } finally {
       control.disabled = false;
     }
   }
 
   async function loadVendors(realmId) {
-    if (!realmId || !vendorsButton) return;
+    if (!realmId || !vendorsButton) return false;
     vendorsButton.disabled = true;
     vendorsButton.textContent = 'Loading suppliers…';
     setStatus('Reading supplier records from your QuickBooks sandbox…');
     try {
       const session = await getSession();
-      const requestVendors = () => fetch('/api/quickbooks/vendors?realm_id=' + encodeURIComponent(realmId) + '&start=1', {
-        headers:{authorization:'Bearer '+session.access_token},
-        cache:'no-store'
-      });
-      let response = await requestVendors();
-      let result = await response.json().catch(() => ({}));
-      if (response.status === 409 && result.code === 'refresh_required') {
-        setStatus('Refreshing the secure QuickBooks session…');
-        const refresh = await fetch('/api/quickbooks/refresh', {
-          method:'POST',
-          headers:{
-            authorization:'Bearer '+session.access_token,
-            'content-type':'application/json'
-          },
-          body:JSON.stringify({realm_id:realmId}),
-          cache:'no-store'
+      const allVendors = [];
+      let start = 1, hasMore = true, pageCount = 0;
+      while (hasMore) {
+        const requestVendors = () => fetch('/api/quickbooks/vendors?realm_id=' + encodeURIComponent(realmId) + '&start=' + start, {
+          headers:{authorization:'Bearer '+session.access_token}, cache:'no-store'
         });
-        const refreshResult = await refresh.json().catch(() => ({}));
-        if (!refresh.ok) throw new Error(refreshResult.error || 'Could not refresh the QuickBooks session.');
-        response = await requestVendors();
-        result = await response.json().catch(() => ({}));
+        let response = await requestVendors();
+        let result = await response.json().catch(() => ({}));
+        if (response.status === 409 && result.code === 'refresh_required') {
+          setStatus('Refreshing the secure QuickBooks session…');
+          const refresh = await fetch('/api/quickbooks/refresh', {
+            method:'POST',
+            headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
+            body:JSON.stringify({realm_id:realmId}), cache:'no-store'
+          });
+          const refreshResult = await refresh.json().catch(() => ({}));
+          if (!refresh.ok) throw new Error(refreshResult.error || 'Could not refresh the QuickBooks session.');
+          response = await requestVendors();
+          result = await response.json().catch(() => ({}));
+        }
+        if (!response.ok || !Array.isArray(result.vendors)) throw new Error(result.error || 'Could not retrieve supplier records.');
+        const pageVendors = result.vendors;
+        allVendors.push(...pageVendors);
+        pageCount++;
+        hasMore = result.has_more === true && pageVendors.length > 0;
+        const nextStart = Number(result.start_position || start) + pageVendors.length;
+        if (hasMore && (nextStart <= start || pageCount >= 100)) {
+          throw new Error('QuickBooks supplier pagination stopped safely after ' + allVendors.length + ' records. Refresh again or contact support.');
+        }
+        start = nextStart;
       }
-      if (!response.ok || !Array.isArray(result.vendors)) throw new Error(result.error || 'Could not retrieve supplier records.');
-      vendorRecords = result.vendors;
-      renderVendors(result);
+      vendorRecords = allVendors;
+      const combined = {count:allVendors.length, has_more:false, start_position:1, max_results:allVendors.length};
+      renderVendors(combined);
       if (latestInvoice) renderInvoiceMatches(latestInvoice);
-      setStatus('QuickBooks supplier query successful: ' + result.count + ' supplier(s) retrieved on this page.');
-      vendorsButton.textContent = result.has_more ? 'Refresh first 100 suppliers' : 'Refresh supplier records';
+      setStatus('QuickBooks suppliers refreshed: ' + allVendors.length + ' record(s) across ' + pageCount + ' page(s).');
+      vendorsButton.textContent = 'Refresh supplier records';
+      return true;
     } catch (error) {
       setStatus(error.message || 'Supplier lookup failed.', true);
       vendorsButton.textContent = 'Retry supplier lookup';
+      return false;
     } finally {
       vendorsButton.disabled = false;
     }
   }
+
+  // Automatically load the connected company's supplier, PO and bill records.
+  // Data remains in memory for the signed-in user and is cleared on account change/sign-out.
+  async function autoLoadQuickBooksRecords(realmId, force=false) {
+    if (!realmId) return;
+    if (autoLoadPromise) return autoLoadPromise;
+    if (!force && lastAutoSyncAt && Date.now() - lastAutoSyncAt < AUTO_SYNC_INTERVAL_MS) return;
+    // Stamp the attempt before starting so a failed sync does not retry every minute.
+    lastAutoSyncAt = Date.now();
+    autoLoadPromise = (async () => {
+      setStatus('QuickBooks connected. Automatically syncing suppliers, purchase orders and bills…');
+      const vendorsOk = await loadVendors(realmId);
+      const posOk = await loadAccountingRecords(realmId, 'purchase-orders', 'purchase_orders', purchaseOrdersButton, purchaseOrdersPanel);
+      const billsOk = await loadAccountingRecords(realmId, 'bills', 'bills', billsButton, billsPanel);
+      if (vendorsOk && posOk && billsOk) {
+        setStatus('QuickBooks sync complete · ' + vendorRecords.length + ' suppliers · ' + purchaseOrderRecords.length + ' purchase orders · ' + billRecords.length + ' bills. Automatically refreshed every 15 minutes while this workspace is active.');
+        if (latestInvoice) renderInvoiceMatches(latestInvoice);
+      } else {
+        setStatus('QuickBooks sync was incomplete. Existing records are retained where available; automatic retry will occur in 15 minutes. You can also use the individual refresh buttons.', true);
+      }
+    })();
+    try { await autoLoadPromise; }
+    finally { autoLoadPromise = null; }
+  }
+
+  // Keep accounting data fresh for long-running signed-in sessions. Avoid API
+  // traffic while the tab is hidden; refresh immediately when the user returns
+  // if the 15-minute freshness window has expired.
+  function refreshQuickBooksRecordsIfStale() {
+    if (!activeUserId || !activeRealmId || document.visibilityState !== 'visible') return;
+    if (!lastAutoSyncAt || Date.now() - lastAutoSyncAt >= AUTO_SYNC_INTERVAL_MS) {
+      autoLoadQuickBooksRecords(activeRealmId, true);
+    }
+  }
+  document.addEventListener('visibilitychange', refreshQuickBooksRecordsIfStale);
+  window.setInterval(refreshQuickBooksRecordsIfStale, 60 * 1000);
 
   button.addEventListener('click', async () => {
     button.disabled = true;
@@ -734,6 +811,7 @@
   document.addEventListener('conficel:invoice-extracted', event => {
     latestInvoice = event.detail?.document || null;
     if (latestInvoice && latestInvoice.documentType && /cheque/i.test(String(latestInvoice.documentType))) return;
+    if (activeRealmId) autoLoadQuickBooksRecords(activeRealmId);
     if (purchaseOrderRecords.length || billRecords.length || vendorRecords.length) renderInvoiceMatches(latestInvoice);
   });
 
