@@ -157,7 +157,14 @@
           </div>
           <div class="results-panel">
             <div class="panel-top"><div><span class="step-number">02</span><b id="review-heading">Review your data</b></div><span class="preview-badge">SAMPLE PREVIEW</span></div>
-            <div class="table-scroll"><table class="data-table"><thead><tr><th>Item</th><th>Qty</th><th>Amount (₹)</th></tr></thead><tbody id="preview-body"><tr><td contenteditable="true">Laboratory supplies</td><td contenteditable="true">2</td><td contenteditable="true">8,000.00</td></tr><tr><td contenteditable="true">Service charge</td><td contenteditable="true">1</td><td contenteditable="true">4,450.00</td></tr><tr class="total-row"><td colspan="2">Total (sample)</td><td>12,450.00</td></tr></tbody></table></div>
+            <div class="review-split-layout">
+              <section class="original-document-panel" id="original-document-panel" hidden aria-label="Original uploaded document">
+                <div class="original-document-heading"><div><strong>Original document</strong><small id="original-document-name">Uploaded file</small></div><div class="original-document-actions"><button type="button" id="original-document-minimize" aria-label="Minimize document preview" title="Minimize">−</button><button type="button" id="original-document-close" aria-label="Hide document preview" title="Hide preview">×</button></div></div>
+                <div class="original-document-stage" id="original-document-stage"></div>
+                <button type="button" class="original-document-restore" id="original-document-restore" hidden>Show original document</button>
+              </section>
+              <div class="table-scroll"><table class="data-table"><thead><tr><th>Extracted field</th><th>Value (editable)</th></tr></thead><tbody id="preview-body"><tr><td contenteditable="true">Laboratory supplies</td><td contenteditable="true">2</td></tr><tr><td contenteditable="true">Service charge</td><td contenteditable="true">4,450.00</td></tr></tbody></table></div>
+            </div>
             <div class="invoice-remarks-wrap" id="invoice-remarks-wrap" hidden><label for="invoice-remarks">ADD YOUR NOTE / REMARKS — INCLUDED IN EXCEL</label><textarea id="invoice-remarks" rows="2" placeholder="Add a note or remarks for this document (optional)"></textarea></div>
             <div id="document-match-status" class="document-match-status" hidden aria-live="polite"></div>
             <div class="review-note"><span>✎</span> Extracted values become editable here after processing. Verify them before export.</div>
