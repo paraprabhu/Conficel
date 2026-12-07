@@ -552,12 +552,12 @@
     if (!matchPanel) return;
     matchPanel.replaceChildren();
     const heading = document.createElement('strong');
-    heading.textContent = 'QuickBooks document matching · ' + (doc.documentType || 'Uploaded document');
+    heading.textContent = 'QuickBooks full-company search · ' + (doc.documentType || 'Uploaded document');
     heading.style.cssText = 'display:block;font-size:13px;margin-bottom:8px;color:#172033;';
     matchPanel.append(heading);
     const info = document.createElement('p');
     info.style.cssText = 'font-size:11px;color:#475569;margin:0 0 9px;';
-    info.textContent = 'Searched the connected Sandbox directly: ' + result.record_types.join(', ') + '. Retrieved ' + result.total_records + ' record(s), including related transaction types.';
+    info.textContent = 'Searched all available QuickBooks data categories in the connected Sandbox: ' + result.record_types.join(', ') + '. Retrieved ' + result.total_records + ' record(s).';
     matchPanel.append(info);
     const idValue = doc.quotationNumber || doc.purchaseOrderNumber || doc.invoiceNumber || doc.proformaInvoiceNumber || doc.creditNoteNumber || doc.goodsReceiptNumber || doc.deliveryChallanNumber || doc.paymentAdviceNumber || '';
     const partyNames = [doc.supplier, doc.supplierName, doc.buyerCustomer, doc.customer, doc.consigneeShipTo].filter(Boolean).map(value => normalizeMatchText(value));
@@ -603,15 +603,6 @@
 
   async function searchQuickBooksForExtractedDocument(doc) {
     if (!doc || !activeRealmId || !matchPanel) return;
-    const documentType = qboDocumentType(doc.documentType || latestExtractedDocument?.documentType);
-    if (!documentType) {
-      matchPanel.replaceChildren();
-      const note = document.createElement('p');
-      note.textContent = 'QuickBooks matching is not mapped for this document type yet. Extraction is complete; no accounting changes were made.';
-      matchPanel.append(note);
-      matchPanel.hidden = false;
-      return;
-    }
     matchPanel.replaceChildren();
     const loading = document.createElement('p');
     loading.textContent = 'Searching all available matching record types in your connected QuickBooks Sandbox…';
@@ -620,7 +611,7 @@
     matchPanel.hidden = false;
     try {
       const session = await getSession();
-      const send = () => fetch('/api/quickbooks/search-records?realm_id=' + encodeURIComponent(activeRealmId) + '&document_type=' + encodeURIComponent(documentType), {
+      const send = () => fetch('/api/quickbooks/search-records?realm_id=' + encodeURIComponent(activeRealmId), {
         headers:{authorization:'Bearer '+session.access_token},cache:'no-store'
       });
       let response = await send();
