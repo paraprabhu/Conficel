@@ -25,6 +25,7 @@
   let billRecords = [];
   let activeRealmId = null;
   let latestInvoice = null;
+  let latestExtractedDocument = null;
   let matchPanel = null;
   let purchaseOrdersButton = null;
   let billsButton = null;
@@ -52,6 +53,7 @@
     autoLoadPromise = null;
     lastAutoSyncAt = 0;
     latestInvoice = null;
+    latestExtractedDocument = null;
     [companyButton, disconnectButton, vendorsButton, vendorsPanel, purchaseOrdersButton,
       purchaseOrdersPanel, billsButton, billsPanel, matchPanel].forEach(element => {
       if (element) element.remove();
@@ -226,6 +228,7 @@
           else billsPanel.insertAdjacentElement('afterend', matchPanel);
         }
         if (latestInvoice) renderInvoiceMatches(latestInvoice);
+        if (latestExtractedDocument) searchQuickBooksForExtractedDocument(latestExtractedDocument);
         if (activeRealmId) autoLoadQuickBooksRecords(activeRealmId);
       } else {
         // Do not leave another account's controls or records visible after an account switch.
@@ -524,6 +527,127 @@
     quickbooksCreateBillPoNumber = normalizeMatchText(po.doc_number || po.id);
     document.dispatchEvent(new CustomEvent('conficel:quickbooks-transfer-ready', {detail:{poNumber:po.doc_number || po.id}}));
   }
+
+
+  // Document-first matching: search the connected Sandbox directly for records
+  // of the extracted document's type. This does not depend on dropdown/panel caches.
+  function qboDocumentType(type) {
+    const t = String(type || '').toLowerCase().replace(/[-_]/g,' ').trim();
+    if (t.includes('quotation') || t.includes('estimate')) return 'quotation';
+    if (t.includes('purchase order')) return 'purchase order';
+    if (t.includes('proforma')) return 'proforma invoice';
+    if (t.includes('tax invoice') || t === 'invoice') return 'invoice';
+    if (t.includes('goods receipt') || t === 'grn') return 'goods receipt note';
+    if (t.includes('delivery challan')) return 'delivery challan';
+    if (t.includes('delivery note')) return 'delivery note';
+    if (t.includes('credit note')) return 'credit note';
+    if (t.includes('debit note')) return 'debit note';
+    if (t.includes('payment advice') || t.includes('remittance')) return 'payment advice';
+    if (t.includes('cheque') || t.includes('check')) return 'cheque';
+    if (t.includes('receipt')) return 'receipt';
+    return '';
+  }
+
+  function renderDocumentDrivenMatches(doc, result) {
+    if (!matchPanel) return;
+    matchPanel.replaceChildren();
+    const heading = document.createElement('strong');
+    heading.textContent = 'QuickBooks document matching · ' + (doc.documentType || 'Uploaded document');
+    heading.style.cssText = 'display:block;font-size:13px;margin-bottom:8px;color:#172033;';
+    matchPanel.append(heading);
+    const info = document.createElement('p');
+    info.style.cssText = 'font-size:11px;color:#475569;margin:0 0 9px;';
+    info.textContent = 'Searched the connected Sandbox directly: ' + result.record_types.join(', ') + '. Retrieved ' + result.total_records + ' record(s).';
+    matchPanel.append(info);
+    const idValue = doc.quotationNumber || doc.purchaseOrderNumber || doc.invoiceNumber || doc.proformaInvoiceNumber || doc.creditNoteNumber || doc.goodsReceiptNumber || doc.deliveryChallanNumber || doc.paymentAdviceNumber || '';
+    const party = doc.supplier || doc.supplierName || doc.buyerCustomer || doc.customer || '';
+    const total = amountValue(doc.documentTotal ?? doc.orderTotal ?? doc.invoiceTotal ?? doc.grandTotal ?? doc.total);
+    const normId = normalizeMatchText(idValue);
+    const normParty = normalizeMatchText(party);
+    const candidates = result.records.map(record => {
+      const numberMatch = normId && normalizeMatchText(record.doc_number) === normId;
+      const partyMatch = normParty && normalizeMatchText(record.name) === normParty;
+      const amountMatch = total !== null && Math.abs(total - Number(record.total_amount || 0)) <= 0.02;
+      const score = (numberMatch ? 100 : 0) + (partyMatch ? 30 : 0) + (amountMatch ? 20 : 0);
+      return {...record, numberMatch, partyMatch, amountMatch, score};
+    }).filter(record => record.score > 0).sort((a,b)=>b.score-a.score);
+    if (!candidates.length) {
+      const none = document.createElement('p');
+      none.textContent = 'No confident candidate found from the extracted document number, party name or total. The Sandbox search completed; check the extracted fields and source record details.';
+      none.style.cssText = 'font-size:12px;color:#a16207;margin:8px 0;';
+      matchPanel.append(none);
+    }
+    candidates.slice(0,10).forEach(record => {
+      const card = document.createElement('div');
+      card.style.cssText = 'padding:9px 0;border-top:1px solid #e2e8f0;';
+      const title = document.createElement('strong');
+      title.textContent = (record.numberMatch ? 'Exact number match · ' : 'Possible match · ') + record.entity + ' #' + (record.doc_number || record.id);
+      title.style.cssText = 'display:block;font-size:12px;color:' + (record.numberMatch ? '#15803d' : '#172033') + ';';
+      const details = document.createElement('p');
+      details.style.cssText = 'font-size:11px;color:#475569;margin:4px 0 0;';
+      details.textContent = [record.name,record.txn_date,record.currency ? record.currency+' '+Number(record.total_amount).toFixed(2) : Number(record.total_amount).toFixed(2),record.status].filter(Boolean).join(' · ');
+      const checks = document.createElement('p');
+      checks.style.cssText = 'font-size:10px;color:#64748b;margin:3px 0 0;';
+      checks.textContent = ['Number '+(record.numberMatch?'matches':'differs'), 'Party '+(record.partyMatch?'matches':'differs'), 'Amount '+(record.amountMatch?'matches':'differs')].join(' · ');
+      card.append(title,details,checks);
+      matchPanel.append(card);
+    });
+    if (result.partial) {
+      const note = document.createElement('p');
+      note.textContent = 'Search reached the safety limit of 1,000 records for at least one record type. Narrow the search by identifier or date for a complete result.';
+      note.style.cssText = 'font-size:10px;color:#92400e;';
+      matchPanel.append(note);
+    }
+    matchPanel.hidden = false;
+  }
+
+  async function searchQuickBooksForExtractedDocument(doc) {
+    if (!doc || !activeRealmId || !matchPanel) return;
+    const documentType = qboDocumentType(doc.documentType || latestExtractedDocument?.documentType);
+    if (!documentType) {
+      matchPanel.replaceChildren();
+      const note = document.createElement('p');
+      note.textContent = 'QuickBooks matching is not mapped for this document type yet. Extraction is complete; no accounting changes were made.';
+      matchPanel.append(note);
+      matchPanel.hidden = false;
+      return;
+    }
+    matchPanel.replaceChildren();
+    const loading = document.createElement('p');
+    loading.textContent = 'Searching all available matching record types in your connected QuickBooks Sandbox…';
+    loading.style.cssText = 'font-size:12px;color:#475569;';
+    matchPanel.append(loading);
+    matchPanel.hidden = false;
+    try {
+      const session = await getSession();
+      const send = () => fetch('/api/quickbooks/search-records?realm_id=' + encodeURIComponent(activeRealmId) + '&document_type=' + encodeURIComponent(documentType), {
+        headers:{authorization:'Bearer '+session.access_token},cache:'no-store'
+      });
+      let response = await send();
+      let result = await response.json().catch(()=>({}));
+      if (response.status === 409 && result.code === 'refresh_required') {
+        await refreshQuickBooksSession(session, activeRealmId);
+        response = await send();
+        result = await response.json().catch(()=>({}));
+      }
+      if (!response.ok || !Array.isArray(result.records)) throw new Error(result.error || 'QuickBooks document search failed.');
+      renderDocumentDrivenMatches(doc,result);
+      setStatus('QuickBooks document search complete · ' + result.total_records + ' Sandbox record(s) checked.');
+    } catch (error) {
+      matchPanel.replaceChildren();
+      const failure = document.createElement('p');
+      failure.textContent = 'QuickBooks search could not be completed: ' + (error.message || 'Unknown error') + '. Your extracted document remains unchanged.';
+      failure.style.cssText = 'font-size:12px;color:#b45309;';
+      matchPanel.append(failure);
+      matchPanel.hidden = false;
+      setStatus(error.message || 'QuickBooks document search failed.',true);
+    }
+  }
+
+  document.addEventListener('conficel:document-extracted', event => {
+    latestExtractedDocument = {...(event.detail?.document || {}), documentType:event.detail?.documentType || event.detail?.document?.documentType || ''};
+    if (activeRealmId) searchQuickBooksForExtractedDocument(latestExtractedDocument);
+  });
 
   document.addEventListener('conficel:request-quickbooks-transfer', event => {
     const requested = normalizeMatchText(event.detail?.poNumber);
