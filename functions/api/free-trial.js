@@ -2,19 +2,36 @@ const json = (body, status=200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type':'application/json; charset=utf-8', 'cache-control':'no-store' }
 });
 
-async function signPermit(payload, secret) {
-  const bytes = new TextEncoder().encode(JSON.stringify(payload));
-  const encoded = btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), {name:'HMAC',hash:'SHA-256'}, false, ['sign']);
-  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(encoded)));
-  const sig = btoa(String.fromCharCode(...signature)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-  return encoded + '.' + sig;
+function b64url(bytes) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
-
+async function signPermit(payload, secret) {
+  const encoded=b64url(new TextEncoder().encode(JSON.stringify(payload)));
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  return encoded+'.'+b64url(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(encoded)));
+}
+async function verifySigned(value,secret) {
+  if(typeof value!=='string') return null;
+  const parts=value.split('.');
+  if(parts.length!==2) return null;
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+  const signature=Uint8Array.from(atob(parts[1].replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-parts[1].length%4)%4)),c=>c.charCodeAt(0));
+  const valid=await crypto.subtle.verify('HMAC',key,signature,new TextEncoder().encode(parts[0]));
+  if(!valid) return null;
+  try {
+    const encoded=parts[0].replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-parts[0].length%4)%4);
+    return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))));
+  } catch { return null; }
+}
 async function digest(value, secret) {
   const bytes = new TextEncoder().encode(secret + ':' + value);
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   return [...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function deletePermit(base, env, jti) {
+  await fetch(base+'/rest/v1/extraction_permits?jti=eq.'+jti,{
+    method:'DELETE',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY}
+  });
 }
 
 export async function onRequestPost({request, env}) {
@@ -22,7 +39,7 @@ export async function onRequestPost({request, env}) {
     return json({error:'Free-trial protection is not configured.'}, 503);
   }
   if (!env.OPENAI_API_KEY || !env.OPENAI_MODEL) {
-    return json({error:'OpenAI Preview is not configured yet. Add OPENAI_API_KEY and OPENAI_MODEL before reserving free page tokens.'},503);
+    return json({error:'OpenAI extraction is not configured. Please contact support.'},503);
   }
   const auth = request.headers.get('authorization') || '';
   const token = auth.match(/^Bearer\s+(.+)$/i)?.[1];
@@ -47,93 +64,77 @@ export async function onRequestPost({request, env}) {
   const user = await userResponse.json();
   if (!user?.id || !user.email_confirmed_at) return json({error:'Verify your email before using the free allowance.'},403);
 
-  // Admin account is verified server-side and is exempt from customer device, IP and trial-token limits.
-  if ((user.email || '').trim().toLowerCase() === 'noreply@conficel.com') {
-    const permit = await signPermit({jti:crypto.randomUUID(),userId:user.id,userEmail:'noreply@conficel.com',admin:true,fileSha256,mode,pageCount,exp:Date.now()+10*60*1000},env.TRIAL_HASH_SECRET);
-    return json({allowed:true,admin:true,tokens_remaining:null,tokens_consumed:0,permit});
-  }
-  // Verify a Turnstile challenge before creating a customer free-trial permit or consuming tokens.
-  const turnstileToken = typeof payload.turnstile_token === 'string' ? payload.turnstile_token : '';
-  if (!turnstileToken) return json({requires_turnstile:true},428);
-  if (!env.TURNSTILE_SECRET_KEY) return json({error:'Free-trial security check is not configured. Please try again later.'},503);
-  const turnstileForm = new FormData();
-  turnstileForm.append('secret', env.TURNSTILE_SECRET_KEY);
-  turnstileForm.append('response', turnstileToken);
-  const clientIp = request.headers.get('CF-Connecting-IP');
-  if (clientIp) turnstileForm.append('remoteip', clientIp);
-  let turnstileResult;
-  try {
-    const verifyResponse = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {method:'POST',body:turnstileForm});
-    turnstileResult = await verifyResponse.json();
-  } catch {
-    return json({error:'Could not verify the security check. Please try again.'},503);
-  }
-  const verifiedHostname = String(turnstileResult?.hostname || '').toLowerCase();
-  const allowedTurnstileHostname = verifiedHostname === 'conficel.com' || verifiedHostname === 'www.conficel.com' || verifiedHostname === 'conficel.pages.dev' || verifiedHostname.endsWith('.conficel.pages.dev');
-  if (!turnstileResult?.success || !allowedTurnstileHostname) {
-    return json({error:'Security check expired or failed. Please complete it again.'},403);
-  }
-  if (!/^[a-f0-9-]{32,64}$/i.test(deviceId)) return json({error:'Device identifier is missing. Refresh and try again.'},400);
-
-  // Cloudflare supplies CF-Connecting-IP at the edge. Only its hash is stored.
-  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-  const [deviceHash, ipHash] = await Promise.all([
-    digest(deviceId, env.TRIAL_HASH_SECRET),
-    digest(ip, env.TRIAL_HASH_SECRET)
-  ]);
-
-  const jti = crypto.randomUUID();
-  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-  const permitInsert = await fetch(base + '/rest/v1/extraction_permits', {
+  const jti=crypto.randomUUID();
+  const expiresAt=new Date(Date.now()+10*60*1000).toISOString();
+  const permitInsert=await fetch(base+'/rest/v1/extraction_permits',{
     method:'POST',
     headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'content-type':'application/json',Prefer:'return=minimal'},
     body:JSON.stringify({jti,user_id:user.id,file_sha256:fileSha256,mode,page_count:pageCount,expires_at:expiresAt})
   });
-  if (!permitInsert.ok) return json({error:'Extraction authorization is not configured. Apply migration 004_extraction_permits.sql, then retry.'},503);
+  if(!permitInsert.ok) return json({error:'Extraction authorization is not configured. Apply migration 004_extraction_permits.sql, then retry.'},503);
 
-  // Active paid plans spend their paid balance first; the free allowance remains separate.
-  const paidResponse = await fetch(base + '/rest/v1/rpc/consume_conficel_paid_tokens', {
+  // Paid balances and active subscriptions bypass all free-trial device/IP checks.
+  const paidResponse=await fetch(base+'/rest/v1/rpc/consume_conficel_paid_tokens',{
     method:'POST',
     headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'content-type':'application/json'},
     body:JSON.stringify({p_user_id:user.id,p_page_count:pageCount})
   });
-  const paidResult = await paidResponse.json().catch(()=>null);
-  if (paidResponse.ok && paidResult?.allowed) {
-    const paidPermit = await signPermit({jti,userId:user.id,fileSha256,mode,pageCount,exp:Date.now()+10*60*1000},env.TRIAL_HASH_SECRET);
-    return json({...paidResult,paid:true,permit:paidPermit});
-  }
-  if (!paidResponse.ok) {
-    await fetch(base + '/rest/v1/extraction_permits?jti=eq.'+jti,{method:'DELETE',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY}});
+  const paidResult=await paidResponse.json().catch(()=>null);
+  if(!paidResponse.ok){
+    await deletePermit(base,env,jti);
     return json({error:'Could not verify your paid token balance. Please try again.'},503);
   }
+  if(paidResult?.allowed){
+    const permit=await signPermit({jti,userId:user.id,fileSha256,mode,pageCount,exp:Date.now()+10*60*1000},env.TRIAL_HASH_SECRET);
+    return json({...paidResult,paid:true,permit});
+  }
 
-  const rpcResponse = await fetch(base + '/rest/v1/rpc/consume_conficel_free_tokens', {
-    method:'POST',
-    headers:{
-      apikey:env.SUPABASE_SERVICE_ROLE_KEY,
-      authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,
-      'content-type':'application/json'
-    },
-    body:JSON.stringify({
-      p_user_id:user.id,
-      p_device_hash:deviceHash,
-      p_ip_hash:ipHash,
-      p_document_type:documentType,
-      p_page_count:pageCount
-    })
-  });
-  const result = await rpcResponse.json().catch(()=>null);
-  if (!rpcResponse.ok) {
-    await fetch(base + '/rest/v1/extraction_permits?jti=eq.'+jti,{method:'DELETE',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY}});
-    return json({error:'Could not verify your free allowance. Please try again.'},503);
+  // The free-trial device was checked once at login. Validate its signed, short-lived
+  // eligibility grant here; do not run Turnstile or IP/device registration on each upload.
+  const admin=(user.email||'').trim().toLowerCase()==='noreply@conficel.com';
+  let deviceHash='';
+  if(!admin){
+    if(!/^[a-f0-9-]{32,64}$/i.test(deviceId)){
+      await deletePermit(base,env,jti);
+      return json({error:'Device identifier is missing. Please sign in again.'},400);
+    }
+    const eligibility=await verifySigned(payload.trial_session,env.TRIAL_HASH_SECRET);
+    deviceHash=await digest(deviceId,env.TRIAL_HASH_SECRET);
+    if(!eligibility || eligibility.userId!==user.id || eligibility.deviceHash!==deviceHash || !Number.isFinite(eligibility.exp) || eligibility.exp<=Date.now()){
+      await deletePermit(base,env,jti);
+      return json({error:'Your free-trial device check has expired. Please sign out and sign in again to continue.'},403);
+    }
   }
-  if (!result?.allowed) {
-    const message = result?.reason === 'device_already_used'
-      ? 'The free trial has already been activated on this device. Sign in with the original account or choose a paid plan.'
-      : 'Your 20 free tokens have been used. Choose a paid plan to continue.';
-    await fetch(base + '/rest/v1/extraction_permits?jti=eq.'+jti,{method:'DELETE',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY}});
-    return json({allowed:false,reason:result?.reason,message,tokens_remaining:result?.tokens_remaining ?? 0},403);
+
+  const rpcResponse=admin
+    ? null
+    : await fetch(base+'/rest/v1/rpc/consume_conficel_free_tokens',{
+        method:'POST',
+        headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'content-type':'application/json'},
+        body:JSON.stringify({
+          p_user_id:user.id,p_device_hash:deviceHash,p_ip_hash:'0'.repeat(64),
+          p_document_type:documentType,p_page_count:pageCount
+        })
+      });
+  let result;
+  if(admin){
+    result={allowed:true,tokens_remaining:null,tokens_consumed:0,admin:true};
+  }else{
+    result=await rpcResponse.json().catch(()=>null);
+    if(!rpcResponse.ok){
+      await deletePermit(base,env,jti);
+      return json({error:'Could not verify your free allowance. Apply the latest free-trial eligibility migration, then retry.'},503);
+    }
   }
-  const permit = await signPermit({jti,userId:user.id,fileSha256,mode,pageCount,exp:Date.now()+10*60*1000},env.TRIAL_HASH_SECRET);
+  if(!result?.allowed){
+    const message=result?.reason==='device_already_used'
+      ? 'Free trial is not available. This device has already been used with another ConfiCel login. Please sign in with your original account or choose a paid plan.'
+      : result?.reason==='trial_login_required'
+        ? 'Your free-trial device check has expired. Please sign out and sign in again.'
+        : 'Your 20 free tokens have been used. Choose a paid plan to continue.';
+    await deletePermit(base,env,jti);
+    return json({allowed:false,reason:result?.reason,message,tokens_remaining:result?.tokens_remaining??0},403);
+  }
+  const permit=await signPermit({jti,userId:user.id,fileSha256,mode,pageCount,exp:Date.now()+10*60*1000},env.TRIAL_HASH_SECRET);
   return json({...result,permit});
 }
