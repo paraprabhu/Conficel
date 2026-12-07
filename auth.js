@@ -120,75 +120,6 @@
     verificationStatus.textContent = verified ? 'Verified' : 'Pending';
     resendBtn.hidden = verified;
   }
-  function getTrialDeviceId() {
-    let id = localStorage.getItem('conficel_trial_device_id');
-    if (!id) { id = crypto.randomUUID(); localStorage.setItem('conficel_trial_device_id', id); }
-    return id;
-  }
-  function trialGrantIsFresh(session) {
-    const value = localStorage.getItem('conficel_trial_eligibility') || '';
-    try {
-      const encoded = value.split('.')[0].replace(/-/g,'+').replace(/_/g,'/');
-      const payload = JSON.parse(atob(encoded + '='.repeat((4-encoded.length%4)%4)));
-      return payload.userId === session?.user?.id && Number(payload.exp) > Date.now() + 60000;
-    } catch { return false; }
-  }
-  async function getLoginTurnstileToken() {
-    if (!window.turnstile) {
-      await new Promise((resolve,reject) => {
-        const script=document.createElement('script');
-        script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-        script.async=true; script.defer=true;
-        script.onload=resolve;
-        script.onerror=()=>reject(new Error('Background security verification could not load.'));
-        document.head.appendChild(script);
-      });
-    }
-    const target=document.createElement('div');
-    target.id='conficel-login-turnstile';
-    document.body.appendChild(target);
-    return new Promise((resolve,reject)=>{
-      let settled=false;
-      const finish=(fn,value)=>{if(settled)return;settled=true;try{window.turnstile.remove(widget);}catch{}target.remove();fn(value);};
-      let widget;
-      try {
-        widget=window.turnstile.render(target,{
-          sitekey:'0x4AAAAAAGLxcC686YkM2pUS',
-          size:'invisible',
-          appearance:'interaction-only',
-          callback:token=>finish(resolve,token),
-          'error-callback':()=>finish(reject,new Error('Background security verification failed. Please sign in again.')),
-          'expired-callback':()=>finish(reject,new Error('Security verification expired. Please sign in again.'))
-        });
-        window.turnstile.execute(widget);
-      } catch(error) { finish(reject,error); }
-    });
-  }
-  async function checkFreeTrialDeviceAtLogin(session) {
-    if (!session?.access_token || !session.user?.email_confirmed_at) return {eligible:false,skipped:true};
-    if (trialGrantIsFresh(session)) return {eligible:true,cached:true};
-    try {
-      const challengeToken=await getLoginTurnstileToken();
-      const response=await fetch('/api/trial-device-check',{
-        method:'POST',
-        headers:{'content-type':'application/json',authorization:'Bearer '+session.access_token},
-        body:JSON.stringify({device_id:getTrialDeviceId(),turnstile_token:challengeToken})
-      });
-      const result=await response.json().catch(()=>({}));
-      if (result.eligibility) localStorage.setItem('conficel_trial_eligibility',result.eligibility);
-      else localStorage.removeItem('conficel_trial_eligibility');
-      if (!response.ok || !result.eligible) {
-        const warning=result.error || 'Free-trial eligibility could not be confirmed. Paid subscriptions remain available.';
-        say(warning,'error');
-        return {eligible:false,error:warning};
-      }
-      return result;
-    } catch(error) {
-      const warning=error?.message || 'Could not complete free-trial eligibility verification. Please retry sign-in.';
-      say(warning,'error');
-      return {eligible:false,error:warning};
-    }
-  }
   async function notifyAdminAfterVerification(session) {
     const accessToken = session?.access_token;
     if (!accessToken) {
@@ -243,14 +174,8 @@
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
   });
   window.conficelSupabase = supabaseClient;
-  supabaseClient.auth.getSession().then(async ({data}) => {
-    updateSession(data.session);
-    if (data.session) await checkFreeTrialDeviceAtLogin(data.session);
-  });
-  supabaseClient.auth.onAuthStateChange((event, session) => {
-    updateSession(session);
-    if (event === 'SIGNED_OUT') localStorage.removeItem('conficel_trial_eligibility');
-  });
+  supabaseClient.auth.getSession().then(({data}) => updateSession(data.session));
+  supabaseClient.auth.onAuthStateChange((_event, session) => updateSession(session));
   form.addEventListener('submit', async e => {
     e.preventDefault();
     submitBtn.disabled = true; say(mode === 'signup' ? 'Creating your account…' : 'Signing you in…');
@@ -272,7 +197,6 @@
         if (data.session && data.user?.email_confirmed_at) {
           say('Account created successfully.', 'success');
           updateSession(data.session);
-          await checkFreeTrialDeviceAtLogin(data.session);
           await notifyAdminAfterVerification(data.session);
         } else {
           if (data.session) await supabaseClient.auth.signOut();
@@ -287,8 +211,7 @@
           showVerification(email, 'Enter the 6-digit code sent by email to verify your address.');
         } else {
           updateSession(data.session);
-          await checkFreeTrialDeviceAtLogin(data.session);
-          if (!message.classList.contains('error')) say('Signed in successfully.', 'success');
+          say('Signed in successfully.', 'success');
         }
       }
     } catch (err) {
@@ -329,7 +252,6 @@
       form.hidden = true;
       say('Email verified. Your account is ready.', 'success');
       updateSession(data.session);
-      await checkFreeTrialDeviceAtLogin(data.session);
       await notifyAdminAfterVerification(data.session);
     } catch (err) {
       verifyMessage.textContent = err.message || 'The code could not be verified. Request a new code and try again.';
