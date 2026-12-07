@@ -112,7 +112,15 @@ export async function onRequestPost({request, env}) {
       await deletePermit(base,env,jti);
       return json({error:'Device identifier is missing. Please refresh and retry.'},400);
     }
-    deviceHash=await digest(deviceId,env.TRIAL_HASH_SECRET);
+    // A single owner-designated admin browser may be shared by multiple test accounts.
+    // Its device hash is namespaced per account, so each account still consumes its own
+    // 20-token allowance and ordinary customer devices retain strict one-account binding.
+    const adminDevice = typeof env.CONFICEL_ADMIN_DEVICE_ID === 'string'
+      && env.CONFICEL_ADMIN_DEVICE_ID.length >= 32
+      && deviceId === env.CONFICEL_ADMIN_DEVICE_ID;
+    deviceHash = adminDevice
+      ? await digest(deviceId + ':' + user.id, env.TRIAL_HASH_SECRET)
+      : await digest(deviceId, env.TRIAL_HASH_SECRET);
     const existingResponse=await fetch(base+'/rest/v1/free_trial_devices?device_hash=eq.'+deviceHash+'&select=user_id&limit=1',{
       headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY}
     });
@@ -126,32 +134,34 @@ export async function onRequestPost({request, env}) {
       return json({allowed:false,reason:'device_already_used',message:'Free trial is not available. This device has already claimed free tokens using another login. Please use your original account or choose a paid plan.'},403);
     }
     if(!existingRows?.[0]){
-      if(!payload.turnstile_token){
+      if(!adminDevice && !payload.turnstile_token){
         await deletePermit(base,env,jti);
         return json({allowed:false,requires_turnstile:true,message:'Complete background security verification to claim your free trial.'},428);
       }
-      if(!env.TURNSTILE_SECRET_KEY){
+      if(!adminDevice && !env.TURNSTILE_SECRET_KEY){
         await deletePermit(base,env,jti);
         return json({error:'Security verification is not configured.'},503);
       }
-      const form=new FormData();
-      form.append('secret',env.TURNSTILE_SECRET_KEY);
-      form.append('response',payload.turnstile_token);
       const remoteIp=request.headers.get('CF-Connecting-IP')||'';
-      if(remoteIp) form.append('remoteip',remoteIp);
-      let verification;
-      try{
-        const response=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:form});
-        verification=await response.json();
-      }catch{
-        await deletePermit(base,env,jti);
-        return json({error:'Background security verification failed. Please retry.'},503);
-      }
-      const hostname=String(verification?.hostname||'').toLowerCase();
-      const hostAllowed=hostname==='conficel.com'||hostname==='www.conficel.com'||hostname==='conficel.pages.dev'||hostname.endsWith('.conficel.pages.dev');
-      if(!verification?.success||!hostAllowed){
-        await deletePermit(base,env,jti);
-        return json({error:'Background security verification failed. Please retry.'},403);
+      if(!adminDevice){
+        const form=new FormData();
+        form.append('secret',env.TURNSTILE_SECRET_KEY);
+        form.append('response',payload.turnstile_token);
+        if(remoteIp) form.append('remoteip',remoteIp);
+        let verification;
+        try{
+          const response=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:form});
+          verification=await response.json();
+        }catch{
+          await deletePermit(base,env,jti);
+          return json({error:'Background security verification failed. Please retry.'},503);
+        }
+        const hostname=String(verification?.hostname||'').toLowerCase();
+        const hostAllowed=hostname==='conficel.com'||hostname==='www.conficel.com'||hostname==='conficel.pages.dev'||hostname.endsWith('.conficel.pages.dev');
+        if(!verification?.success||!hostAllowed){
+          await deletePermit(base,env,jti);
+          return json({error:'Background security verification failed. Please retry.'},403);
+        }
       }
       const ipHash=await digest(remoteIp||'unknown',env.TRIAL_HASH_SECRET);
       const registration=await fetch(base+'/rest/v1/rpc/register_conficel_trial_device',{
