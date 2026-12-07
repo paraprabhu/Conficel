@@ -70,6 +70,18 @@ export async function onRequestPost({request,env}){
   if(current.access_token_expires_at&&Date.parse(current.access_token_expires_at)>Date.now()+60_000){
     return json({success:true,already_fresh:true,realm_id:realmId,access_token_expires_at:current.access_token_expires_at});
   }
+  if(current.refresh_lock_until&&Date.parse(current.refresh_lock_until)>Date.now()+5*60_000){
+    // Older deployments used a year-9999 lease. Normalize that legacy lock;
+    // ambiguous token rotation is detected safely by Intuit's invalid_grant response.
+    await fetch(base+"/rest/v1/quickbooks_connections?id=eq."+encodeURIComponent(current.id)+
+      "&user_id=eq."+encodeURIComponent(user.id)+"&refresh_recovery_required=eq.false",{
+      method:"PATCH",
+      headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:"Bearer "+env.SUPABASE_SERVICE_ROLE_KEY,
+        "content-type":"application/json",Prefer:"return=minimal"},
+      body:JSON.stringify({refresh_lock_id:null,refresh_lock_until:null,updated_at:new Date().toISOString()})
+    }).catch(()=>{});
+    current=await readConnectionState().catch(()=>current);
+  }
   if(current.refresh_lock_until&&Date.parse(current.refresh_lock_until)>Date.now()){
     return json({error:"Another request is refreshing QuickBooks. Please wait briefly while it finishes.",code:"refresh_in_progress",retry_after_ms:1000},409);
   }
