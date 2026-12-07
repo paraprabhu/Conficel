@@ -89,6 +89,20 @@ export async function onRequestPost({request, env}) {
     return json({...paidResult,paid:true,permit});
   }
 
+  // Do not route a paid customer into free-trial device restrictions when their
+  // paid balance is insufficient or their subscription is active.
+  const profileResponse=await fetch(base+'/rest/v1/profiles?id=eq.'+encodeURIComponent(user.id)+'&select=tokens_balance,subscription_expires_at',{
+    headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY}
+  });
+  const profileRows=profileResponse.ok ? await profileResponse.json().catch(()=>[]) : [];
+  const profile=profileRows?.[0]||{};
+  const paidBalance=Math.max(0,Number(profile.tokens_balance||0));
+  const activeSubscription=!!profile.subscription_expires_at && Date.parse(profile.subscription_expires_at)>Date.now();
+  if(paidBalance>0 || activeSubscription){
+    await deletePermit(base,env,jti);
+    return json({allowed:false,reason:'paid_balance_insufficient',message:'Your paid token balance is not sufficient for this document. Please add tokens or renew your plan.'},402);
+  }
+
   // The free-trial device was checked once at login. Validate its signed, short-lived
   // eligibility grant here; do not run Turnstile or IP/device registration on each upload.
   const admin=(user.email||'').trim().toLowerCase()==='noreply@conficel.com';
