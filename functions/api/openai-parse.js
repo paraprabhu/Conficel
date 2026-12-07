@@ -163,7 +163,7 @@ export async function onRequestPost({ request, env }) {
   if (mode === "cheque" && (!Array.isArray(focusViews) || focusViews.length > 3 || focusViews.some(view => typeof view !== "string" || !view || view.length > 3_000_000) || !Array.isArray(payeeCharacterCells) || payeeCharacterCells.length > 24 || payeeCharacterCells.some(view => typeof view !== "string" || !view || view.length > 1_000_000))) {
     return jsonResponse({ error: "Cheque focus images are invalid. Please retry with the original cheque image." }, 400);
   }
-  if (!["invoice", "cheque", "quotation", "other"].includes(mode)) return jsonResponse({ error: "Please select a supported document type." }, 400);
+  if (!["invoice", "cheque", "quotation", "other", "goods_receipt", "delivery_note", "credit_note", "remittance"].includes(mode)) return jsonResponse({ error: "Please select a supported document type." }, 400);
   if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > 20) return jsonResponse({ error: "A valid document page count is required." }, 400);
 
   const model = typeof env.OPENAI_MODEL === "string" ? env.OPENAI_MODEL.trim() : "";
@@ -174,7 +174,15 @@ export async function onRequestPost({ request, env }) {
   const authorization = await verifyAndConsumePermit(request, env, { permit, pageCount, mode, base64 });
   if (authorization.error) return jsonResponse({ error: authorization.error }, authorization.status);
 
-  const modeInstruction = mode === "quotation"
+  const modeInstruction = mode === "goods_receipt"
+    ? "\\nSELECTED WORKFLOW: GOODS RECEIVED NOTE (GRN). Extract goodsReceiptNumber, receipt date, supplier, related purchaseOrderNumber, delivery reference, received line items, quantities accepted, quantities rejected/damaged, units, batch/lot numbers and remarks. Preserve ordered, delivered and accepted quantities separately when shown. Never assume received quantity equals ordered quantity."
+    : mode === "delivery_note"
+    ? "\\nSELECTED WORKFLOW: DELIVERY NOTE. Extract deliveryChallanNumber or delivery note identifier, dispatch/delivery date, supplier, recipient, related purchaseOrderNumber, transporter and vehicle/tracking references, and every delivered line item with quantity and unit. Preserve shortages, backorders and damaged goods notes separately."
+    : mode === "credit_note"
+    ? "\\nSELECTED WORKFLOW: CREDIT NOTE. Extract creditNoteNumber, date, supplier/issuer, customer/recipient, linked original invoice and PO references, reason for credit, affected line items, quantities, taxable values, tax components and total credit amount. Preserve negative amounts and do not classify the credit note as an invoice."
+    : mode === "remittance"
+    ? "\\nSELECTED WORKFLOW: PAYMENT / REMITTANCE ADVICE. Extract paymentAdviceNumber/reference, payment date, payer, payee, payment method, bank/payment reference, total remitted amount, currency, and every invoice/Bill reference with its allocated amount, deductions, withholding and remaining balance where printed. Do not treat the advice as proof that QuickBooks has received or reconciled the payment."
+    : mode === "quotation"
     ? "\\nSELECTED WORKFLOW: QUOTATION. Apply quotation-specific extraction: quotationNumber and quotationDate from their own labels; capture validUntil, customer RFQ/PR/PO references separately, every quoted line item, quantity/unit/rate, discounts, charges, taxes, subtotal and final quoted total, delivery lead time, payment milestones, warranty, exclusions, assumptions and acceptance terms. Do not substitute invoiceNumber for quotationNumber."
       + "\\nQUOTATION TABLE COMPLETENESS (mandatory): Preserve every column for each quoted line, including S.No, full description, Due on/date, quantity, unit, list Rate, Discount percentage/amount, Offer Rate and final Amount. Map list Rate to lineItems.unitRate, discount to lineItems.discount, final printed amount to lineItems.amount and lineItems.grossAmount, and retain Offer Rate explicitly in documentFields with its exact printed label/value if there is no dedicated schema key. Do not mistake Offer Rate for the original Rate or drop either value."
       + "\\nOPTION-BASED QUOTATIONS (mandatory): If the quotation contains OPTION-I, OPTION-II, OPTION-III or similar group headings, preserve each heading as its own section in sections and documentFields. Assign every product/service row to the correct option using lineItems.sourceSection (for example 'OPTION - I'). Do not merge alternatives into one combined set, and do not treat option headings as line items."
