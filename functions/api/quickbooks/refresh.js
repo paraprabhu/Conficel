@@ -50,6 +50,30 @@ export async function onRequestPost({request,env}){
   const realmId=String(body?.realm_id||"").trim();
   if(!realmId||realmId.length>128) return json({error:"A valid QuickBooks realm_id is required."},400);
 
+  const connectionUrl=base+"/rest/v1/quickbooks_connections?select=id,realm_id,environment,access_token_expires_at,refresh_lock_until,refresh_recovery_required&user_id=eq."+
+    encodeURIComponent(user.id)+"&realm_id=eq."+encodeURIComponent(realmId)+"&limit=1";
+  const readConnectionState=async()=>{
+    const response=await fetch(connectionUrl,{
+      headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:"Bearer "+env.SUPABASE_SERVICE_ROLE_KEY}
+    });
+    if(!response.ok) throw new Error("Could not inspect the saved QuickBooks connection.");
+    const rows=await response.json();
+    return Array.isArray(rows)&&rows.length===1?rows[0]:null;
+  };
+  let current;
+  try{current=await readConnectionState();}
+  catch{return json({error:"Could not inspect the saved QuickBooks connection. Please retry."},503);}
+  if(!current) return json({error:"This QuickBooks company is not connected to your ConfiCel account."},404);
+  if(current.refresh_recovery_required===true){
+    return json({error:"This QuickBooks connection needs a fresh authorization. Select Reconnect QuickBooks.",code:"reconnect_required"},409);
+  }
+  if(current.access_token_expires_at&&Date.parse(current.access_token_expires_at)>Date.now()+60_000){
+    return json({success:true,already_fresh:true,realm_id:realmId,access_token_expires_at:current.access_token_expires_at});
+  }
+  if(current.refresh_lock_until&&Date.parse(current.refresh_lock_until)>Date.now()){
+    return json({error:"Another request is refreshing QuickBooks. Please wait briefly while it finishes.",code:"refresh_in_progress",retry_after_ms:1000},409);
+  }
+
   const lockId=crypto.randomUUID();
   // Use a short lease so a worker that dies before contacting Intuit cannot
   // strand the connection forever. Ambiguous failures after contacting Intuit
@@ -70,7 +94,18 @@ export async function onRequestPost({request,env}){
   if(!claim.ok) return json({error:"Could not acquire the QuickBooks token refresh lock. Apply the latest refresh-recovery migration."},503);
   const rows=await claim.json().catch(()=>[]);
   if(!Array.isArray(rows)||rows.length!==1){
-    return json({error:"This QuickBooks connection is already refreshing, or requires a fresh QuickBooks authorization. Reconnect the sandbox company before retrying.",code:"reconnect_required"},409);
+    let latest=null;
+    try{latest=await readConnectionState();}catch{}
+    if(latest?.refresh_recovery_required===true){
+      return json({error:"This QuickBooks connection needs a fresh authorization. Select Reconnect QuickBooks.",code:"reconnect_required"},409);
+    }
+    if(latest?.access_token_expires_at&&Date.parse(latest.access_token_expires_at)>Date.now()+60_000){
+      return json({success:true,already_fresh:true,realm_id:realmId,access_token_expires_at:latest.access_token_expires_at});
+    }
+    if(latest?.refresh_lock_until&&Date.parse(latest.refresh_lock_until)>Date.now()){
+      return json({error:"Another request is refreshing QuickBooks. Please wait briefly while it finishes.",code:"refresh_in_progress",retry_after_ms:1000},409);
+    }
+    return json({error:"Could not acquire the QuickBooks refresh lock. Please retry.",code:"refresh_busy"},409);
   }
   const row=rows[0];
   const release=async()=>{
