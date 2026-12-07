@@ -80,6 +80,27 @@
     return data.session;
   }
 
+  async function refreshQuickBooksSession(session, realmId) {
+    // Multiple workspace requests can notice expiry together. The first request
+    // rotates the token; the others wait for it and reuse the newly saved token.
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const response = await fetch('/api/quickbooks/refresh', {
+        method:'POST',
+        headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
+        body:JSON.stringify({realm_id:realmId}),
+        cache:'no-store'
+      });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok) return result;
+      if (result.code === 'refresh_in_progress' || result.code === 'refresh_busy') {
+        await new Promise(resolve => window.setTimeout(resolve, 750));
+        continue;
+      }
+      throw new Error(result.error || 'Could not refresh the QuickBooks session.');
+    }
+    throw new Error('QuickBooks is still refreshing in another request. Please retry in a moment.');
+  }
+
   async function refreshStatus() {
     try {
       const session = await getSession();
@@ -232,21 +253,11 @@
       let response = await requestCompany();
       let result = await response.json().catch(() => ({}));
       if (response.status === 409 && result.code === 'refresh_required') {
-        setStatus('Refreshing the secure QuickBooks session…');
-        const refresh = await fetch('/api/quickbooks/refresh', {
-          method:'POST',
-          headers:{
-            authorization:'Bearer '+session.access_token,
-            'content-type':'application/json'
-          },
-          body:JSON.stringify({realm_id:realmId}),
-          cache:'no-store'
-        });
-        const refreshResult = await refresh.json().catch(() => ({}));
-        if (!refresh.ok) throw new Error(refreshResult.error || 'Could not refresh the QuickBooks session.');
-        response = await requestCompany();
-        result = await response.json().catch(() => ({}));
-      }
+  setStatus('Refreshing the secure QuickBooks session…');
+  await refreshQuickBooksSession(session, realmId);
+  response = await requestCompany();
+  result = await response.json().catch(() => ({}));
+}
       if (!response.ok || !result.company) throw new Error(result.error || 'Could not retrieve QuickBooks company information.');
       const company = result.company;
       const details = [company.name, company.country, company.currency].filter(Boolean).join(' · ');
@@ -470,17 +481,11 @@
         let response = await send();
         let result = await response.json().catch(() => ({}));
         if (response.status === 409 && result.code === 'refresh_required') {
-          const refresh = await fetch('/api/quickbooks/refresh', {
-            method:'POST',
-            headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
-            body:JSON.stringify({realm_id: activeRealmId || ''}),
-            cache:'no-store'
-          });
-          const refreshed = await refresh.json().catch(() => ({}));
-          if (!refresh.ok) throw new Error(refreshed.error || 'Could not refresh QuickBooks connection.');
-          response = await send();
-          result = await response.json().catch(() => ({}));
-        }
+  setStatus('Refreshing the secure QuickBooks session…');
+  await refreshQuickBooksSession(session, activeRealmId || '');
+  response = await send();
+  result = await response.json().catch(() => ({}));
+}
         if (!response.ok || !result.ok || !result.bill) {
           const diagnostics = [
             result.error || result.message || 'QuickBooks did not confirm the Bill creation.',
@@ -698,16 +703,11 @@
         let response = await makeRequest();
         let result = await response.json().catch(() => ({}));
         if (response.status === 409 && result.code === 'refresh_required') {
-          const refresh = await fetch('/api/quickbooks/refresh', {
-            method:'POST',
-            headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
-            body:JSON.stringify({realm_id:realmId}), cache:'no-store'
-          });
-          const refreshed = await refresh.json().catch(() => ({}));
-          if (!refresh.ok) throw new Error(refreshed.error || 'Could not refresh the QuickBooks session.');
-          response = await makeRequest();
-          result = await response.json().catch(() => ({}));
-        }
+  setStatus('Refreshing the secure QuickBooks session…');
+  await refreshQuickBooksSession(session, realmId);
+  response = await makeRequest();
+  result = await response.json().catch(() => ({}));
+}
         if (!response.ok || !Array.isArray(result[property])) throw new Error(result.error || 'Could not retrieve QuickBooks records.');
         const pageRecords = result[property];
         allRecords.push(...pageRecords);
@@ -752,17 +752,11 @@
         let response = await requestVendors();
         let result = await response.json().catch(() => ({}));
         if (response.status === 409 && result.code === 'refresh_required') {
-          setStatus('Refreshing the secure QuickBooks session…');
-          const refresh = await fetch('/api/quickbooks/refresh', {
-            method:'POST',
-            headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
-            body:JSON.stringify({realm_id:realmId}), cache:'no-store'
-          });
-          const refreshResult = await refresh.json().catch(() => ({}));
-          if (!refresh.ok) throw new Error(refreshResult.error || 'Could not refresh the QuickBooks session.');
-          response = await requestVendors();
-          result = await response.json().catch(() => ({}));
-        }
+  setStatus('Refreshing the secure QuickBooks session…');
+  await refreshQuickBooksSession(session, realmId);
+  response = await requestVendors();
+  result = await response.json().catch(() => ({}));
+}
         if (!response.ok || !Array.isArray(result.vendors)) throw new Error(result.error || 'Could not retrieve supplier records.');
         const pageVendors = result.vendors;
         allVendors.push(...pageVendors);
