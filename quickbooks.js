@@ -557,16 +557,16 @@
     matchPanel.append(heading);
     const info = document.createElement('p');
     info.style.cssText = 'font-size:11px;color:#475569;margin:0 0 9px;';
-    info.textContent = 'Searched the connected Sandbox directly: ' + result.record_types.join(', ') + '. Retrieved ' + result.total_records + ' record(s).';
+    info.textContent = 'Searched the connected Sandbox directly: ' + result.record_types.join(', ') + '. Retrieved ' + result.total_records + ' record(s), including related transaction types.';
     matchPanel.append(info);
     const idValue = doc.quotationNumber || doc.purchaseOrderNumber || doc.invoiceNumber || doc.proformaInvoiceNumber || doc.creditNoteNumber || doc.goodsReceiptNumber || doc.deliveryChallanNumber || doc.paymentAdviceNumber || '';
-    const party = doc.supplier || doc.supplierName || doc.buyerCustomer || doc.customer || '';
+    const partyNames = [doc.supplier, doc.supplierName, doc.buyerCustomer, doc.customer, doc.consigneeShipTo].filter(Boolean).map(value => normalizeMatchText(value));
     const total = amountValue(doc.documentTotal ?? doc.orderTotal ?? doc.invoiceTotal ?? doc.grandTotal ?? doc.total);
     const normId = normalizeMatchText(idValue);
-    const normParty = normalizeMatchText(party);
     const candidates = result.records.map(record => {
       const numberMatch = normId && normalizeMatchText(record.doc_number) === normId;
-      const partyMatch = normParty && normalizeMatchText(record.name) === normParty;
+      const recordParty = normalizeMatchText(record.name);
+      const partyMatch = !!recordParty && partyNames.some(name => name === recordParty || name.includes(recordParty) || recordParty.includes(name));
       const amountMatch = total !== null && Math.abs(total - Number(record.total_amount || 0)) <= 0.02;
       const score = (numberMatch ? 100 : 0) + (partyMatch ? 30 : 0) + (amountMatch ? 20 : 0);
       return {...record, numberMatch, partyMatch, amountMatch, score};
