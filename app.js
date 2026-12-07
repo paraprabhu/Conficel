@@ -140,7 +140,7 @@
   }
   function getDocumentDisplayName() {
     const raw = (file?.name || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
-    return raw || ({invoice:'Invoice',other:'Purchase Order',quotation:'Quotation',cheque:'Cheque'}[currentMode] || 'Document');
+    return raw || ({invoice:'Invoice',other:'Purchase Order',quotation:'Quotation',cheque:'Cheque',goods_receipt:'Goods Received Note',delivery_note:'Delivery Note',credit_note:'Credit Note',remittance:'Payment / Remittance Advice'}[currentMode] || 'Document');
   }
   function getDetectedDocumentLabel() {
     const detected = String(extractedDocument?.documentType || extractedDocument?.document_type || '').toLowerCase();
