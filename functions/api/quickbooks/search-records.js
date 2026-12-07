@@ -68,7 +68,7 @@ export async function onRequestGet({request,env}){
           txn_date:String(v.TxnDate||v.StartDate||v.CreateTime||""),
           name:recordName(v),total_amount:Number(v.TotalAmt??v.Amount??v.Balance??0),
           currency:v.CurrencyRef?.name||v.CurrencyRef?.value||"",
-          status:String(v.POStatus||v.TxnStatus||v.PrintStatus||v.Active===false?"Inactive":""),
+          status:String(v.POStatus||v.TxnStatus||v.PrintStatus||(v.Active===false?"Inactive":"")),
           lines:recordLines(v),
           searchable_text:[v.Name,v.DisplayName,v.FullyQualifiedName,v.DocNumber,v.PrivateNote,v.Memo,v.CompanyName,v.AcctNum,v.Description].filter(Boolean).join(" ")
         });
