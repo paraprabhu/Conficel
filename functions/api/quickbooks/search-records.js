@@ -6,7 +6,7 @@ async function decrypt(v,key){const all=b64(v);return new TextDecoder().decode(a
 const TYPES={
   "quotation":["Estimate"],
   "estimate":["Estimate"],
-  "purchase order":["PurchaseOrder"],
+  "purchase order":["PurchaseOrder","Estimate"],
   "purchase-order":["PurchaseOrder"],
   "invoice":["Bill","PurchaseOrder"],
   "tax invoice":["Bill","PurchaseOrder"],
