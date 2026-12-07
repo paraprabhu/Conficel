@@ -846,23 +846,32 @@
     const wrap = document.getElementById('turnstile-challenge');
     const target = document.getElementById('turnstile-widget');
     if (!wrap || !target) throw new Error('Security check is unavailable. Please refresh and try again.');
-    wrap.hidden = false;
-    setProgress(30, 'Complete the security check to continue…');
+    // Run Turnstile invisibly by default. Cloudflare only displays an interaction
+    // when its risk assessment decides a human check is necessary.
+    wrap.hidden = true;
     return new Promise((resolve, reject) => {
       turnstileResolve = token => { turnstileToken = token; turnstileResolve = null; turnstileReject = null; resolve(token); };
       turnstileReject = error => { turnstileResolve = null; turnstileReject = null; reject(error); };
       const options = {
         sitekey: turnstileSiteKey,
         theme: 'auto',
+        size: 'invisible',
+        appearance: 'interaction-only',
         callback: token => { if (turnstileResolve) turnstileResolve(token); },
+        'before-interactive-callback': () => {
+          wrap.hidden = false;
+          setProgress(30, 'Verifying your request…');
+        },
+        'after-interactive-callback': () => { wrap.hidden = true; },
         'expired-callback': () => { turnstileToken = ''; },
         'error-callback': () => {
           turnstileToken = '';
-          if (turnstileReject) turnstileReject(new Error('Security check failed to load. Please try again.'));
+          if (turnstileReject) turnstileReject(new Error('Background security verification failed. Please retry.'));
         }
       };
       if (turnstileWidgetId === null) turnstileWidgetId = window.turnstile.render(target, options);
       else window.turnstile.reset(turnstileWidgetId);
+      window.turnstile.execute(turnstileWidgetId);
     });
   }
 
