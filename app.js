@@ -54,8 +54,9 @@
     const panel = document.getElementById('original-document-panel');
     const restore = document.getElementById('original-document-restore');
     if (!panel) return;
+    if (!minimized) panel.hidden = false;
     panel.classList.toggle('is-minimized', !!minimized);
-    if (restore) restore.hidden = false;
+    if (restore) restore.hidden = !minimized;
   }
   document.getElementById('original-document-minimize')?.addEventListener('click', () => minimizeOriginalPreview(true));
   document.getElementById('original-document-restore')?.addEventListener('click', () => minimizeOriginalPreview(false));
@@ -65,6 +66,34 @@
     if (panel) panel.hidden = true;
     if (restore) restore.hidden = false;
   });
+
+  // Keep the original document in a movable floating workspace, independent of the review table.
+  (() => {
+    const panel = document.getElementById('original-document-panel');
+    const handle = panel?.querySelector('.original-document-heading');
+    if (!panel || !handle) return;
+    let drag = null;
+    handle.addEventListener('pointerdown', event => {
+      if (event.target.closest('button')) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      const rect = panel.getBoundingClientRect();
+      drag = { x: event.clientX, y: event.clientY, left: rect.left, top: rect.top };
+      handle.setPointerCapture?.(event.pointerId);
+      event.preventDefault();
+    });
+    handle.addEventListener('pointermove', event => {
+      if (!drag) return;
+      const width = panel.offsetWidth, height = panel.offsetHeight;
+      const left = Math.max(0, Math.min(window.innerWidth - Math.min(width, 80), drag.left + event.clientX - drag.x));
+      const top = Math.max(0, Math.min(window.innerHeight - Math.min(height, 48), drag.top + event.clientY - drag.y));
+      panel.style.left = left + 'px';
+      panel.style.top = top + 'px';
+      panel.style.right = 'auto';
+    });
+    const stopDrag = () => { drag = null; };
+    handle.addEventListener('pointerup', stopDrag);
+    handle.addEventListener('pointercancel', stopDrag);
+  })();
   function setMode(mode, documentType = (mode === 'cheque' ? 'cheque' : 'invoice')) {
     currentMode = mode;
     selectedDocumentType = documentType;
