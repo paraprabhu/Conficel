@@ -531,22 +531,6 @@
 
   // Document-first matching: search the connected Sandbox directly for records
   // of the extracted document's type. This does not depend on dropdown/panel caches.
-  function qboDocumentType(type) {
-    const t = String(type || '').toLowerCase().replace(/[-_]/g,' ').trim();
-    if (t.includes('quotation') || t.includes('estimate')) return 'quotation';
-    if (t.includes('purchase order')) return 'purchase order';
-    if (t.includes('proforma')) return 'proforma invoice';
-    if (t.includes('tax invoice') || t === 'invoice') return 'invoice';
-    if (t.includes('goods receipt') || t === 'grn') return 'goods receipt note';
-    if (t.includes('delivery challan')) return 'delivery challan';
-    if (t.includes('delivery note')) return 'delivery note';
-    if (t.includes('credit note')) return 'credit note';
-    if (t.includes('debit note')) return 'debit note';
-    if (t.includes('payment advice') || t.includes('remittance')) return 'payment advice';
-    if (t.includes('cheque') || t.includes('check')) return 'cheque';
-    if (t.includes('receipt')) return 'receipt';
-    return '';
-  }
 
   function renderDocumentDrivenMatches(doc, result) {
     if (!matchPanel) return;
