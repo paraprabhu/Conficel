@@ -874,12 +874,5 @@
     setStatus('QuickBooks sandbox connected successfully.');
     history.replaceState(null, '', window.location.pathname);
   }
-  document.addEventListener('conficel:invoice-extracted', event => {
-    latestInvoice = event.detail?.document || null;
-    if (latestInvoice && latestInvoice.documentType && /cheque/i.test(String(latestInvoice.documentType))) return;
-    if (activeRealmId) autoLoadQuickBooksRecords(activeRealmId);
-    if (purchaseOrderRecords.length || billRecords.length || vendorRecords.length) renderInvoiceMatches(latestInvoice);
-  });
-
   refreshStatus();
 })();
