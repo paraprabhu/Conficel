@@ -889,18 +889,16 @@
       const response = await fetch('/api/free-trial', {
         method:'POST',
         headers:{'content-type':'application/json',authorization:'Bearer '+session.access_token},
-        body:JSON.stringify({device_id:deviceId,document_type:currentMode,page_count:pageCount,mode:currentMode,file_sha256:fileSha256,turnstile_token:token || ''})
+        body:JSON.stringify({
+          device_id:deviceId,document_type:currentMode,page_count:pageCount,
+          mode:currentMode,file_sha256:fileSha256,
+          trial_session:localStorage.getItem('conficel_trial_eligibility') || ''
+        })
       });
       const result = await response.json().catch(()=>({}));
       return {response,result};
     };
     let {response,result} = await sendReservation('');
-    if (result.requires_turnstile) {
-      const challengeToken = await getTurnstileToken();
-      ({response,result} = await sendReservation(challengeToken));
-      turnstileToken = '';
-      if (turnstileWidgetId !== null && window.turnstile) window.turnstile.reset(turnstileWidgetId);
-    }
     if (!response.ok || !result.allowed) throw new Error(result.message || result.error || 'Could not verify your free allowance.');
     const wrap = document.getElementById('turnstile-challenge');
     if (wrap) wrap.hidden = true;
