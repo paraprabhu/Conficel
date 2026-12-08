@@ -298,6 +298,48 @@ export async function onRequestPost({ request, env }) {
     return jsonResponse({ error: "OpenAI response was not valid JSON. Please retry.", model }, 502);
   }
 
+  // Deterministic recovery for explicitly printed final totals. The model prompt
+  // requests these fields, but this second pass protects totals that appear in
+  // visually separated/coloured summary bands and must never substitute subtotal.
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    const type = String(data.documentType || "").toLowerCase();
+    const isPurchaseOrder = type.includes("purchase order") || type === "po";
+    if (isPurchaseOrder && !(String(data.orderTotal || data.documentTotal || "").trim())) {
+      const totalLabels = /^(?:order total|po total|grand total|total amount|total payable|amount payable)$/i;
+      const candidates = [];
+      if (Array.isArray(data.amountSummaryRows)) {
+        for (const row of data.amountSummaryRows) {
+          if (row && totalLabels.test(String(row.label || "").trim()) && String(row.amount || "").trim()) {
+            candidates.push(String(row.amount).trim());
+          }
+        }
+      }
+      if (Array.isArray(data.documentFields)) {
+        for (const field of data.documentFields) {
+          if (field && totalLabels.test(String(field.label || "").trim()) && String(field.value || "").trim()) {
+            candidates.push(String(field.value).trim());
+          }
+        }
+      }
+      const rawLines = String(data.rawText || "").split(/\\r?\\n/).map(line => line.trim()).filter(Boolean);
+      for (let i = 0; i < rawLines.length; i++) {
+        const line = rawLines[i];
+        const match = line.match(/(?:ORDER\\s+TOTAL|PO\\s+TOTAL|GRAND\\s+TOTAL|TOTAL\\s+AMOUNT|TOTAL\\s+PAYABLE|AMOUNT\\s+PAYABLE)\\s*[:：–—-]?\\s*(?:(?:USD|US\\s*DOLLARS?)\\s*)?([$€£₹]?)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)/i);
+        if (match) { candidates.push((match[1] || "") + match[2]); continue; }
+        if (/^(?:ORDER\\s+TOTAL|PO\\s+TOTAL|GRAND\\s+TOTAL|TOTAL\\s+AMOUNT|TOTAL\\s+PAYABLE|AMOUNT\\s+PAYABLE)\\s*[:：–—-]?$/i.test(line) && rawLines[i + 1]) {
+          const next = rawLines[i + 1].match(/^(?:(?:USD|US\\s*DOLLARS?)\\s*)?([$€£₹]?)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)(?:\\s|$)/i);
+          if (next) candidates.push((next[1] || "") + next[2]);
+        }
+      }
+      if (candidates.length) {
+        const recovered = candidates[candidates.length - 1];
+        data.orderTotal = recovered;
+        data.documentTotal = recovered;
+        data.totalRecovery = "Recovered from explicitly labelled printed PO total; verify against source document.";
+      }
+    }
+  }
+
   return jsonResponse({
     ok: true,
     provider: "OpenAI",
