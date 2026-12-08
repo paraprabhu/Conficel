@@ -556,9 +556,21 @@
       label: String(ref.label || ref.type || 'Related reference'),
       value: String(ref.value || '').trim()
     })).filter(ref => ref.value);
-    const referenceNumber = value => {
-      const digits = String(value || '').match(/\d+/g);
-      return digits ? digits.join('') : normalizeMatchText(value).replace(/^(estimate|quotation|quote|po|purchase order|invoice|credit note|grn|goods receipt)\\s+/,'').replace(/ /g,'');
+    const referenceNumber = (value, referenceKind = '') => {
+      // A linked reference can include a printed date after its identifier,
+      // e.g. "Estimate 1001 • 12/07/2026". Compare only the identifier.
+      let text = String(value || '').trim();
+      text = text.split(/[•|;]/, 1)[0].trim();
+      text = text.replace(/\\s+(?:dated|date)\\s+.*$/i, '').trim();
+      text = text.replace(/\\b(?:as of|on)\\s+\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}.*$/i, '').trim();
+      const kind = normalizeMatchText(referenceKind);
+      const prefixes = kind.includes('estimate') || kind.includes('quotation') || kind.includes('quote')
+        ? /^(?:estimate|quotation|quote)\\s*(?:no\\.?|number|#|:)?\\s*/i
+        : kind.includes('purchase order') || /\\bpo\\b/.test(kind)
+          ? /^(?:purchase\\s*order|po)\\s*(?:no\\.?|number|#|:)?\\s*/i
+          : /^(?:invoice|credit\\s*note|grn|goods\\s*receipt)\\s*(?:no\\.?|number|#|:)?\\s*/i;
+      text = text.replace(prefixes, '').trim();
+      return normalizeMatchText(text).replace(/\\s+/g, '');
     };
     const relatedReferenceMatchFor = record => linkedReferences.some(ref => {
       const kind = ref.type + ' ' + ref.label + ' ' + ref.value;
@@ -566,8 +578,8 @@
       const expectsPO = /purchase order|\\bpo\\b/.test(kind);
       if (expectsEstimate && record.entity !== 'Estimate') return false;
       if (expectsPO && record.entity !== 'PurchaseOrder') return false;
-      const left = referenceNumber(ref.value);
-      const right = referenceNumber(record.doc_number);
+      const left = referenceNumber(ref.value, kind);
+      const right = referenceNumber(record.doc_number, record.entity);
       return !!left && !!right && left === right;
     });
     const candidates = result.records.map(record => {
@@ -577,7 +589,7 @@
       const partyMatch = !!recordParty && partyNames.some(name => name === recordParty || name.includes(recordParty) || recordParty.includes(name));
       const amountMatch = total !== null && Math.abs(total - Number(record.total_amount || 0)) <= 0.02;
       const score = (relatedReferenceMatch ? 150 : 0) + (numberMatch ? 100 : 0) + (partyMatch ? 30 : 0) + (amountMatch ? 20 : 0);
-      return {...record, numberMatch, relatedReferenceMatch, matchedReference: linkedReferences.find(ref => relatedReferenceMatchFor(record) && referenceNumber(ref.value) === referenceNumber(record.doc_number)) || null, partyMatch, amountMatch, score};
+      return {...record, numberMatch, relatedReferenceMatch, matchedReference: linkedReferences.find(ref => relatedReferenceMatchFor(record) && referenceNumber(ref.value, ref.type + ' ' + ref.label + ' ' + ref.value) === referenceNumber(record.doc_number, record.entity)) || null, partyMatch, amountMatch, score};
     }).filter(record => record.score > 0).sort((a,b)=>b.score-a.score);
     if (!candidates.length) {
       const none = document.createElement('p');
