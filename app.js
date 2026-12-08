@@ -439,7 +439,7 @@
     const view = pick(source, [
       'documentType','documentSubtype',
       'quotationNumber','quotationDate','validUntil','quoteReference','customerRFQ','customerPR','customerPO',
-      'purchaseOrderNumber','orderDate','requiredByDate','proformaInvoiceNumber','proformaInvoiceDate',
+      'purchaseOrderNumber','orderDate','requiredByDate','proformaInvoiceNumber','proformaInvoiceDate','relatedDocumentReferences',
       'supplier','supplierAddress','supplierContact','supplierEmail','supplierGSTIN',
       'buyerCustomer','buyerAddress','buyerContact','buyerEmail','buyerGSTIN','consigneeShipTo',
       'quotedScope','currency','currencySymbol','countryOrJurisdiction',
