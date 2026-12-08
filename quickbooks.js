@@ -561,7 +561,7 @@
       return digits ? digits.join('') : normalizeMatchText(value).replace(/^(estimate|quotation|quote|po|purchase order|invoice|credit note|grn|goods receipt)\\s+/,'').replace(/ /g,'');
     };
     const relatedReferenceMatchFor = record => linkedReferences.some(ref => {
-      const kind = ref.type + ' ' + ref.label;
+      const kind = ref.type + ' ' + ref.label + ' ' + ref.value;
       const expectsEstimate = /estimate|quotation|quote/.test(kind);
       const expectsPO = /purchase order|\\bpo\\b/.test(kind);
       if (expectsEstimate && record.entity !== 'Estimate') return false;
