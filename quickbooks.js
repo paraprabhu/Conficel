@@ -588,9 +588,33 @@
       const recordParty = normalizeMatchText(record.name);
       const partyMatch = !!recordParty && partyNames.some(name => name === recordParty || name.includes(recordParty) || recordParty.includes(name));
       const amountMatch = total !== null && Math.abs(total - Number(record.total_amount || 0)) <= 0.02;
-      const score = (relatedReferenceMatch ? 150 : 0) + (numberMatch ? 100 : 0) + (partyMatch ? 30 : 0) + (amountMatch ? 20 : 0);
-      return {...record, numberMatch, relatedReferenceMatch, matchedReference: linkedReferences.find(ref => relatedReferenceMatchFor(record) && referenceNumber(ref.value, ref.type + ' ' + ref.label + ' ' + ref.value) === referenceNumber(record.doc_number, record.entity)) || null, partyMatch, amountMatch, score};
-    }).filter(record => record.score > 0).sort((a,b)=>b.score-a.score);
+      // A linked reference alone is not a verified match: Sandbox may contain
+      // the same Estimate number under several unrelated customers. Require
+      // reference + party + amount agreement before calling it a match.
+      const verifiedRelatedReferenceMatch = relatedReferenceMatch && partyMatch && amountMatch;
+      const score = (verifiedRelatedReferenceMatch ? 200 : 0) + (numberMatch ? 100 : 0) + (partyMatch ? 30 : 0) + (amountMatch ? 20 : 0);
+      return {...record, numberMatch, relatedReferenceMatch, verifiedRelatedReferenceMatch, matchedReference: linkedReferences.find(ref => relatedReferenceMatchFor(record) && referenceNumber(ref.value, ref.type + ' ' + ref.label + ' ' + ref.value) === referenceNumber(record.doc_number, record.entity)) || null, partyMatch, amountMatch, score};
+    }).filter(record => record.verifiedRelatedReferenceMatch || (!record.relatedReferenceMatch && record.score > 0)).sort((a,b)=>b.score-a.score);
+    const verifiedRelatedMatches = candidates.filter(record => record.verifiedRelatedReferenceMatch);
+    if (verifiedRelatedMatches.length === 1) {
+      const success = document.createElement('p');
+      success.textContent = 'MATCH FOUND · Related QuickBooks Estimate #' + (verifiedRelatedMatches[0].doc_number || verifiedRelatedMatches[0].id) + ' verified by reference, customer and total.';
+      success.style.cssText = 'font-size:12px;font-weight:700;color:#15803d;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:9px;margin:8px 0;';
+      matchPanel.append(success);
+      document.dispatchEvent(new CustomEvent('conficel:document-match-verified', {detail:{
+        entity:verifiedRelatedMatches[0].entity,
+        recordId:verifiedRelatedMatches[0].id,
+        documentNumber:verifiedRelatedMatches[0].doc_number,
+        party:verifiedRelatedMatches[0].name,
+        total:verifiedRelatedMatches[0].total_amount,
+        reference:verifiedRelatedMatches[0].matchedReference?.value || ''
+      }}));
+    } else if (verifiedRelatedMatches.length > 1) {
+      const ambiguous = document.createElement('p');
+      ambiguous.textContent = 'REFERENCE FOUND, BUT MATCH IS AMBIGUOUS · More than one QuickBooks record passed reference, customer and amount checks. Please review before proceeding.';
+      ambiguous.style.cssText = 'font-size:12px;font-weight:700;color:#a16207;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:9px;margin:8px 0;';
+      matchPanel.append(ambiguous);
+    }
     if (!candidates.length) {
       const none = document.createElement('p');
       none.textContent = 'No confident candidate found from the extracted document number, party name or total. The Sandbox search completed; check the extracted fields and source record details.';
@@ -601,14 +625,14 @@
       const card = document.createElement('div');
       card.style.cssText = 'padding:9px 0;border-top:1px solid #e2e8f0;';
       const title = document.createElement('strong');
-      title.textContent = (record.relatedReferenceMatch ? 'Related reference match · ' : record.numberMatch ? 'Exact number match · ' : 'Possible match · ') + record.entity + ' #' + (record.doc_number || record.id);
-      title.style.cssText = 'display:block;font-size:12px;color:' + ((record.relatedReferenceMatch || record.numberMatch) ? '#15803d' : '#172033') + ';';
+      title.textContent = (record.verifiedRelatedReferenceMatch ? 'Verified related-document match · ' : record.numberMatch ? 'Exact number match · ' : 'Possible match · ') + record.entity + ' #' + (record.doc_number || record.id);
+      title.style.cssText = 'display:block;font-size:12px;color:' + ((record.verifiedRelatedReferenceMatch || record.numberMatch) ? '#15803d' : '#172033') + ';';
       const details = document.createElement('p');
       details.style.cssText = 'font-size:11px;color:#475569;margin:4px 0 0;';
       details.textContent = [record.name,record.txn_date,record.currency ? record.currency+' '+Number(record.total_amount).toFixed(2) : Number(record.total_amount).toFixed(2),record.status].filter(Boolean).join(' · ');
       const checks = document.createElement('p');
       checks.style.cssText = 'font-size:10px;color:#64748b;margin:3px 0 0;';
-      checks.textContent = [record.relatedReferenceMatch ? ('Related reference matches: ' + (record.matchedReference?.value || '')) : 'Document number '+(record.numberMatch?'matches':'differs'), 'Party '+(record.partyMatch?'matches':'differs'), 'Amount '+(record.amountMatch?'matches':'differs')].join(' · ');
+      checks.textContent = [record.verifiedRelatedReferenceMatch ? ('Related reference verified: ' + (record.matchedReference?.value || '')) : 'Document number '+(record.numberMatch?'matches':'differs'), 'Party '+(record.partyMatch?'matches':'differs'), 'Amount '+(record.amountMatch?'matches':'differs')].join(' · ');
       card.append(title,details,checks);
       matchPanel.append(card);
     });
