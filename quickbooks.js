@@ -557,7 +557,7 @@
       value: String(ref.value || '').trim()
     })).filter(ref => ref.value);
     const referenceNumber = value => {
-      const digits = String(value || '').match(/\\d+/g);
+      const digits = String(value || '').match(/\d+/g);
       return digits ? digits.join('') : normalizeMatchText(value).replace(/^(estimate|quotation|quote|po|purchase order|invoice|credit note|grn|goods receipt)\\s+/,'').replace(/ /g,'');
     };
     const relatedReferenceMatchFor = record => linkedReferences.some(ref => {
