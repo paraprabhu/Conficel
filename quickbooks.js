@@ -679,6 +679,40 @@
     }
   }
 
+  function updateDocumentMatchStatus(isMatched, message) {
+    const candidates = Array.from(document.querySelectorAll('div,section,p,article'));
+    const status = candidates.find(el => {
+      if (el.children.length > 3) return false;
+      const text = String(el.textContent || '').trim().toUpperCase();
+      return text.includes('WAITING FOR QUOTATION MATCH') ||
+        text.includes('WAITING FOR PURCHASE ORDER MATCH') ||
+        text.includes('WAITING FOR DOCUMENT MATCH');
+    });
+    if (!status) return;
+    status.style.background = isMatched ? '#f0fdf4' : '#fff7f7';
+    status.style.borderColor = isMatched ? '#86efac' : '#fca5a5';
+    status.style.color = isMatched ? '#166534' : '#991b1b';
+    status.style.borderRadius = '10px';
+    status.style.padding = '12px';
+    status.style.borderStyle = 'solid';
+    status.style.borderWidth = '1px';
+    const heading = status.querySelector('strong,b') || status;
+    heading.textContent = message;
+    const detail = status.querySelector('p');
+    if (detail) detail.textContent = isMatched
+      ? 'QuickBooks reference, customer and total have all been verified. Review the matched record before creating any accounting entry.'
+      : 'No verified QuickBooks record yet. Sending to accounting remains unavailable until the match is confirmed.';
+    status.dataset.conficelMatchVerified = isMatched ? 'true' : 'false';
+  }
+
+  document.addEventListener('conficel:document-match-verified', () => {
+    updateDocumentMatchStatus(true, 'MATCH VERIFIED');
+  });
+
+  document.addEventListener('conficel:document-match-search-started', () => {
+    updateDocumentMatchStatus(false, 'WAITING FOR QUICKBOOKS MATCH');
+  });
+
   document.addEventListener('conficel:document-extracted', event => {
     latestExtractedDocument = {...(event.detail?.document || {}), documentType:event.detail?.documentType || event.detail?.document?.documentType || ''};
     if (activeRealmId) searchQuickBooksForExtractedDocument(latestExtractedDocument);
