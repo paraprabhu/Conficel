@@ -305,33 +305,40 @@ export async function onRequestPost({ request, env }) {
     const type = String(data.documentType || "").toLowerCase();
     const isPurchaseOrder = type.includes("purchase order") || type === "po";
     if (isPurchaseOrder && !(String(data.orderTotal || data.documentTotal || "").trim())) {
-      // Accept common concise labels too: many supplier/buyer PO templates print
-      // only "Total" (rather than "Order Total") in the final summary row.
+      // Accept common concise labels too: many PO templates print only "Total".
       const totalLabels = /^(?:total|estimate total|quotation total|order total|po total|grand total|total amount|total payable|amount payable|net payable)$/i;
       const preferredTotalLabels = /^(?:order total|po total|grand total|total amount|total payable|amount payable|net payable|estimate total|quotation total)$/i;
       const candidates = [];
+      const addCandidate = (value, label = "") => {
+        if (!String(value || "").trim()) return;
+        candidates.push({
+          value: String(value).trim(),
+          priority: preferredTotalLabels.test(String(label || "").trim()) ? 2 : 1
+        });
+      };
       if (Array.isArray(data.amountSummaryRows)) {
         for (const row of data.amountSummaryRows) {
-          if (row && totalLabels.test(String(row.label || "").trim()) && String(row.amount || "").trim()) {
-            candidates.push({value:String(row.amount).trim(),priority:preferredTotalLabels.test(String(row.label || "").trim())?2:1});
-          }
+          if (row && totalLabels.test(String(row.label || "").trim())) addCandidate(row.amount, row.label);
         }
       }
       if (Array.isArray(data.documentFields)) {
         for (const field of data.documentFields) {
-          if (field && totalLabels.test(String(field.label || "").trim()) && String(field.value || "").trim()) {
-            candidates.push({value:String(field.value).trim(),priority:preferredTotalLabels.test(String(field.label || "").trim())?2:1});
-          }
+          if (field && totalLabels.test(String(field.label || "").trim())) addCandidate(field.value, field.label);
         }
       }
       const rawLines = String(data.rawText || "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+      const totalPattern = /(?:ORDER\s+TOTAL|PO\s+TOTAL|GRAND\s+TOTAL|ESTIMATE\s+TOTAL|QUOTATION\s+TOTAL|TOTAL\s+AMOUNT|TOTAL\s+PAYABLE|AMOUNT\s+PAYABLE|NET\s+PAYABLE|(?<![A-Z])TOTAL(?!\s+(?:TAX|DUE|DISCOUNT|QUANTITY|UNITS?)))\s*[:：–—-]?\s*(?:(?:USD|US\s*DOLLARS?)\s*)?([$€£₹]?)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i;
+      const totalOnlyLabel = /^(?:ORDER\s+TOTAL|PO\s+TOTAL|GRAND\s+TOTAL|ESTIMATE\s+TOTAL|QUOTATION\s+TOTAL|TOTAL\s+AMOUNT|TOTAL\s+PAYABLE|AMOUNT\s+PAYABLE|NET\s+PAYABLE|TOTAL)\s*[:：–—-]?$/i;
       for (let i = 0; i < rawLines.length; i++) {
         const line = rawLines[i];
-        const match = line.match(/(?:ORDER\s+TOTAL|PO\s+TOTAL|GRAND\s+TOTAL|TOTAL\s+AMOUNT|TOTAL\s+PAYABLE|AMOUNT\s+PAYABLE)\s*[:：–—-]?\s*(?:(?:USD|US\s*DOLLARS?)\s*)?([$€£₹]?)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i);
-        if (match) { candidates.push((match[1] || "") + match[2]); continue; }
-        if (/^(?:ORDER\s+TOTAL|PO\s+TOTAL|GRAND\s+TOTAL|TOTAL\s+AMOUNT|TOTAL\s+PAYABLE|AMOUNT\s+PAYABLE)\s*[:：–—-]?$/i.test(line) && rawLines[i + 1]) {
+        const match = line.match(totalPattern);
+        if (match) {
+          addCandidate((match[1] || "") + match[2], line);
+          continue;
+        }
+        if (totalOnlyLabel.test(line) && rawLines[i + 1]) {
           const next = rawLines[i + 1].match(/^(?:(?:USD|US\s*DOLLARS?)\s*)?([$€£₹]?)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)(?:\s|$)/i);
-          if (next) candidates.push((next[1] || "") + next[2]);
+          if (next) addCandidate((next[1] || "") + next[2], line);
         }
       }
       if (candidates.length) {
