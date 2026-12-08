@@ -547,13 +547,37 @@
     const partyNames = [doc.supplier, doc.supplierName, doc.buyerCustomer, doc.customer, doc.consigneeShipTo].filter(Boolean).map(value => normalizeMatchText(value));
     const total = amountValue(doc.documentTotal ?? doc.orderTotal ?? doc.invoiceTotal ?? doc.grandTotal ?? doc.total);
     const normId = normalizeMatchText(idValue);
+    const linkedReferences = [
+      ...(Array.isArray(doc.relatedDocumentReferences) ? doc.relatedDocumentReferences : []),
+      ...(Array.isArray(doc.documentIdentifiers) ? doc.documentIdentifiers : []),
+      ...(Array.isArray(doc.documentFields) ? doc.documentFields.filter(field => /reference|quotation|estimate|quote|purchase order|\\bpo\\b|invoice|credit note|delivery note|goods receipt/i.test(String(field.label || ''))) : [])
+    ].map(ref => ({
+      type: normalizeMatchText(ref.type || ref.label || ''),
+      label: String(ref.label || ref.type || 'Related reference'),
+      value: String(ref.value || '').trim()
+    })).filter(ref => ref.value);
+    const referenceNumber = value => {
+      const digits = String(value || '').match(/\\d+/g);
+      return digits ? digits.join('') : normalizeMatchText(value).replace(/^(estimate|quotation|quote|po|purchase order|invoice|credit note|grn|goods receipt)\\s+/,'').replace(/ /g,'');
+    };
+    const relatedReferenceMatchFor = record => linkedReferences.some(ref => {
+      const kind = ref.type + ' ' + ref.label;
+      const expectsEstimate = /estimate|quotation|quote/.test(kind);
+      const expectsPO = /purchase order|\\bpo\\b/.test(kind);
+      if (expectsEstimate && record.entity !== 'Estimate') return false;
+      if (expectsPO && record.entity !== 'PurchaseOrder') return false;
+      const left = referenceNumber(ref.value);
+      const right = referenceNumber(record.doc_number);
+      return !!left && !!right && left === right;
+    });
     const candidates = result.records.map(record => {
-      const numberMatch = normId && normalizeMatchText(record.doc_number) === normId;
+      const numberMatch = !!normId && normalizeMatchText(record.doc_number) === normId;
+      const relatedReferenceMatch = relatedReferenceMatchFor(record);
       const recordParty = normalizeMatchText(record.name);
       const partyMatch = !!recordParty && partyNames.some(name => name === recordParty || name.includes(recordParty) || recordParty.includes(name));
       const amountMatch = total !== null && Math.abs(total - Number(record.total_amount || 0)) <= 0.02;
-      const score = (numberMatch ? 100 : 0) + (partyMatch ? 30 : 0) + (amountMatch ? 20 : 0);
-      return {...record, numberMatch, partyMatch, amountMatch, score};
+      const score = (relatedReferenceMatch ? 150 : 0) + (numberMatch ? 100 : 0) + (partyMatch ? 30 : 0) + (amountMatch ? 20 : 0);
+      return {...record, numberMatch, relatedReferenceMatch, matchedReference: linkedReferences.find(ref => relatedReferenceMatchFor(record) && referenceNumber(ref.value) === referenceNumber(record.doc_number)) || null, partyMatch, amountMatch, score};
     }).filter(record => record.score > 0).sort((a,b)=>b.score-a.score);
     if (!candidates.length) {
       const none = document.createElement('p');
@@ -565,14 +589,14 @@
       const card = document.createElement('div');
       card.style.cssText = 'padding:9px 0;border-top:1px solid #e2e8f0;';
       const title = document.createElement('strong');
-      title.textContent = (record.numberMatch ? 'Exact number match · ' : 'Possible match · ') + record.entity + ' #' + (record.doc_number || record.id);
+      title.textContent = (record.relatedReferenceMatch ? 'Related reference match · ' : record.numberMatch ? 'Exact number match · ' : 'Possible match · ') + record.entity + ' #' + (record.doc_number || record.id);
       title.style.cssText = 'display:block;font-size:12px;color:' + (record.numberMatch ? '#15803d' : '#172033') + ';';
       const details = document.createElement('p');
       details.style.cssText = 'font-size:11px;color:#475569;margin:4px 0 0;';
       details.textContent = [record.name,record.txn_date,record.currency ? record.currency+' '+Number(record.total_amount).toFixed(2) : Number(record.total_amount).toFixed(2),record.status].filter(Boolean).join(' · ');
       const checks = document.createElement('p');
       checks.style.cssText = 'font-size:10px;color:#64748b;margin:3px 0 0;';
-      checks.textContent = ['Number '+(record.numberMatch?'matches':'differs'), 'Party '+(record.partyMatch?'matches':'differs'), 'Amount '+(record.amountMatch?'matches':'differs')].join(' · ');
+      checks.textContent = [record.relatedReferenceMatch ? ('Related reference matches: ' + (record.matchedReference?.value || '')) : 'Document number '+(record.numberMatch?'matches':'differs'), 'Party '+(record.partyMatch?'matches':'differs'), 'Amount '+(record.amountMatch?'matches':'differs')].join(' · ');
       card.append(title,details,checks);
       matchPanel.append(card);
     });
