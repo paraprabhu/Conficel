@@ -447,7 +447,7 @@
       'exclusions','assumptions','acceptanceTerms','notes','termsAndConditions',
       'discount','subtotal','taxableAmount','taxRate','taxDue','totalTax',
       'orderTotal','documentTotal','invoiceTotal','quotationTotal','quotedTotal','grandTotal',
-      'otherCharges','freightCharges','installationCharges'
+      'otherCharges','freightCharges','installationCharges','totalRecovery'
     ]);
     if (Array.isArray(source.lineItems)) {
       view.lineItems = source.lineItems.map(item => pick(item, [
@@ -459,6 +459,9 @@
     }
     if (Array.isArray(source.chargeBreakdown)) {
       view.chargeBreakdown = source.chargeBreakdown.map(item => pick(item, ['label','amount','currency','type'])).filter(hasCapturedValue);
+    }
+    if (Array.isArray(source.amountSummaryRows)) {
+      view.amountSummaryRows = source.amountSummaryRows.map(item => pick(item, ['label','amount','type','includedInTotal','sourceSection'])).filter(hasCapturedValue);
     }
     return pruneEmptyFields(view);
   }
