@@ -590,7 +590,7 @@
       card.style.cssText = 'padding:9px 0;border-top:1px solid #e2e8f0;';
       const title = document.createElement('strong');
       title.textContent = (record.relatedReferenceMatch ? 'Related reference match · ' : record.numberMatch ? 'Exact number match · ' : 'Possible match · ') + record.entity + ' #' + (record.doc_number || record.id);
-      title.style.cssText = 'display:block;font-size:12px;color:' + (record.numberMatch ? '#15803d' : '#172033') + ';';
+      title.style.cssText = 'display:block;font-size:12px;color:' + ((record.relatedReferenceMatch || record.numberMatch) ? '#15803d' : '#172033') + ';';
       const details = document.createElement('p');
       details.style.cssText = 'font-size:11px;color:#475569;margin:4px 0 0;';
       details.textContent = [record.name,record.txn_date,record.currency ? record.currency+' '+Number(record.total_amount).toFixed(2) : Number(record.total_amount).toFixed(2),record.status].filter(Boolean).join(' · ');
