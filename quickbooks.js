@@ -561,16 +561,16 @@
       // e.g. "Estimate 1001 • 12/07/2026". Compare only the identifier.
       let text = String(value || '').trim();
       text = text.split(/[•|;]/, 1)[0].trim();
-      text = text.replace(/\\s+(?:dated|date)\\s+.*$/i, '').trim();
-      text = text.replace(/\\b(?:as of|on)\\s+\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}.*$/i, '').trim();
+      text = text.replace(/\s+(?:dated|date)\s+.*$/i, '').trim();
+      text = text.replace(/\b(?:as of|on)\s+\d{1,2}[/-]\d{1,2}[/-]\d{2,4}.*$/i, '').trim();
       const kind = normalizeMatchText(referenceKind);
       const prefixes = kind.includes('estimate') || kind.includes('quotation') || kind.includes('quote')
-        ? /^(?:estimate|quotation|quote)\\s*(?:no\\.?|number|#|:)?\\s*/i
-        : kind.includes('purchase order') || /\\bpo\\b/.test(kind)
-          ? /^(?:purchase\\s*order|po)\\s*(?:no\\.?|number|#|:)?\\s*/i
-          : /^(?:invoice|credit\\s*note|grn|goods\\s*receipt)\\s*(?:no\\.?|number|#|:)?\\s*/i;
+        ? /^(?:estimate|quotation|quote)\s*(?:no\.?|number|#|:)?\s*/i
+        : kind.includes('purchase order') || /\bpo\b/.test(kind)
+          ? /^(?:purchase\s*order|po)\s*(?:no\.?|number|#|:)?\s*/i
+          : /^(?:invoice|credit\s*note|grn|goods\s*receipt)\s*(?:no\.?|number|#|:)?\s*/i;
       text = text.replace(prefixes, '').trim();
-      return normalizeMatchText(text).replace(/\\s+/g, '');
+      return normalizeMatchText(text).replace(/\s+/g, '');
     };
     const relatedReferenceMatchFor = record => linkedReferences.some(ref => {
       const kind = ref.type + ' ' + ref.label + ' ' + ref.value;
