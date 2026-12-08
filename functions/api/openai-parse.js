@@ -321,13 +321,13 @@ export async function onRequestPost({ request, env }) {
           }
         }
       }
-      const rawLines = String(data.rawText || "").split(/\\r?\\n/).map(line => line.trim()).filter(Boolean);
+      const rawLines = String(data.rawText || "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
       for (let i = 0; i < rawLines.length; i++) {
         const line = rawLines[i];
-        const match = line.match(/(?:ORDER\\s+TOTAL|PO\\s+TOTAL|GRAND\\s+TOTAL|TOTAL\\s+AMOUNT|TOTAL\\s+PAYABLE|AMOUNT\\s+PAYABLE)\\s*[:：–—-]?\\s*(?:(?:USD|US\\s*DOLLARS?)\\s*)?([$€£₹]?)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)/i);
+        const match = line.match(/(?:ORDER\s+TOTAL|PO\s+TOTAL|GRAND\s+TOTAL|TOTAL\s+AMOUNT|TOTAL\s+PAYABLE|AMOUNT\s+PAYABLE)\s*[:：–—-]?\s*(?:(?:USD|US\s*DOLLARS?)\s*)?([$€£₹]?)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i);
         if (match) { candidates.push((match[1] || "") + match[2]); continue; }
-        if (/^(?:ORDER\\s+TOTAL|PO\\s+TOTAL|GRAND\\s+TOTAL|TOTAL\\s+AMOUNT|TOTAL\\s+PAYABLE|AMOUNT\\s+PAYABLE)\\s*[:：–—-]?$/i.test(line) && rawLines[i + 1]) {
-          const next = rawLines[i + 1].match(/^(?:(?:USD|US\\s*DOLLARS?)\\s*)?([$€£₹]?)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)(?:\\s|$)/i);
+        if (/^(?:ORDER\s+TOTAL|PO\s+TOTAL|GRAND\s+TOTAL|TOTAL\s+AMOUNT|TOTAL\s+PAYABLE|AMOUNT\s+PAYABLE)\s*[:：–—-]?$/i.test(line) && rawLines[i + 1]) {
+          const next = rawLines[i + 1].match(/^(?:(?:USD|US\s*DOLLARS?)\s*)?([$€£₹]?)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)(?:\s|$)/i);
           if (next) candidates.push((next[1] || "") + next[2]);
         }
       }
