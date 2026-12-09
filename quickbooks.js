@@ -556,27 +556,44 @@
     }
 
     const target = normalizeMatchText(supplierName);
+    const nameTokens = value => normalizeMatchText(value).split(' ').filter(token => token.length > 1);
+    const supplierNameMatches = value => {
+      const candidate = normalizeMatchText(value);
+      if (!candidate) return false;
+      if (candidate === target || candidate.includes(target) || target.includes(candidate)) return true;
+      const a = new Set(nameTokens(target)), b = new Set(nameTokens(candidate));
+      const overlap = [...a].filter(token => b.has(token)).length;
+      return overlap > 0 && overlap / Math.max(1, Math.min(a.size,b.size)) >= 0.75;
+    };
     const matches = vendorRecords.map(vendor => ({vendor, name:normalizeMatchText(vendor.display_name)}))
-      .filter(item => item.name && (item.name === target || item.name.includes(target) || target.includes(item.name)));
+      .filter(item => supplierNameMatches(item.vendor.display_name));
     const exact = matches.filter(item => item.name === target);
     const chosen = exact.length === 1 ? exact[0] : matches.length === 1 ? matches[0] : null;
 
     const supplierResult = document.createElement('div');
     supplierResult.style.cssText = 'padding:9px 0;border-top:1px solid #e2e8f0;';
     const supplierTitle = document.createElement('strong');
-    supplierTitle.textContent = chosen ? 'Supplier match: ' + chosen.vendor.display_name : matches.length > 1 ? 'Supplier match needs confirmation' : 'No confident supplier match';
+    supplierTitle.textContent = chosen ? 'Supplier match: ' + chosen.vendor.display_name : matches.length > 1 ? 'Supplier match needs confirmation' : 'Supplier match needs review';
     supplierTitle.style.cssText = 'display:block;font-size:12px;color:#172033;';
     supplierResult.append(supplierTitle);
     const supplierDetail = document.createElement('p');
-    supplierDetail.textContent = chosen ? 'QuickBooks supplier ID ' + chosen.vendor.id : matches.length ? matches.map(item=>item.vendor.display_name).join(' · ') : 'Check spelling or load supplier records from QuickBooks.';
+    supplierDetail.textContent = chosen ? 'QuickBooks supplier ID ' + chosen.vendor.id : matches.length ? matches.map(item=>item.vendor.display_name).join(' · ') : 'Supplier name did not resolve to one QuickBooks supplier. PO number candidates will still be checked independently.';
     supplierDetail.style.cssText = 'font-size:11px;color:#64748b;margin:3px 0 0;';
     supplierResult.append(supplierDetail);
     matchPanel.append(supplierResult);
 
-    const relevant = record => chosen && record.vendor_id ? record.vendor_id === chosen.vendor.id :
-      normalizeMatchText(record.vendor_name) === target ||
-      (normalizeMatchText(record.vendor_name).length > 0 && (normalizeMatchText(record.vendor_name).includes(target) || target.includes(normalizeMatchText(record.vendor_name))));
-    const poMatches = chosen ? purchaseOrderRecords.filter(relevant) : [];
+    // Search exact PO reference across the full loaded PO set before applying supplier filtering.
+    // A vendor-ID mismatch must not hide a PO with the exact extracted reference.
+    const invoicePoNumber = String(invoice.purchaseOrderNumber || invoice.poNumber || invoice.poReference || invoice.customerPO || '').trim();
+    const exactReferencePos = invoicePoNumber ? purchaseOrderRecords.filter(po =>
+      normalizeMatchText(po.doc_number) === normalizeMatchText(invoicePoNumber)) : [];
+    const relevant = record => {
+      const idMatches = !!(chosen && record.vendor_id && record.vendor_id === chosen.vendor.id);
+      const nameMatches = supplierNameMatches(record.vendor_name);
+      return idMatches || nameMatches;
+    };
+    const supplierPos = purchaseOrderRecords.filter(relevant);
+    const poMatches = [...new Map([...exactReferencePos, ...supplierPos].map(po => [String(po.id || po.doc_number),po])).values()];
     const billMatches = chosen ? billRecords.filter(relevant) : [];
     document.dispatchEvent(new CustomEvent('conficel:quickbooks-po-suggestions', {detail:{
       supplier:chosen?.vendor?.display_name || supplierName,
@@ -619,15 +636,19 @@
       const total = amountValue(invoice.invoiceTotal ?? invoice.grandTotal ?? invoice.total);
       const subtotal = amountValue(invoice.subtotal);
       const tax = amountValue(invoice.taxDue ?? 0);
-      const eligible = !!(result && result.exceptions === 0 && total !== null && subtotal !== null && tax !== null &&
+      const poSupplierMatch = supplierNameMatches(po.vendor_name) ||
+        !!(chosen && po.vendor_id && po.vendor_id === chosen.vendor.id);
+      const eligible = !!(result && result.exceptions === 0 && poSupplierMatch &&
+          total !== null && subtotal !== null && tax !== null &&
           Math.abs(total - Number(po.total_amount || 0)) <= 0.02 &&
           Math.abs(subtotal - Number(po.total_amount || 0)) <= 0.02 && Math.abs(tax) <= 0.01);
       document.dispatchEvent(new CustomEvent('conficel:quickbooks-po-match', {detail:{
         poNumber:po.doc_number || po.id,
         matched:eligible,
         manuallySelected:!invoicePoNumber || normalizeMatchText(invoicePoNumber) !== normalizeMatchText(po.doc_number),
-        reason:eligible ? 'QuickBooks supplier, PO lines, quantities, unit prices and invoice totals passed the Sandbox checks.' :
-          'QuickBooks PO selected, but one or more line, quantity, price, subtotal, total or tax checks failed.'
+        reason:eligible ? 'QuickBooks supplier, exact PO reference, line items, quantities, unit prices and invoice totals passed the Sandbox checks.' :
+          (!poSupplierMatch ? 'The exact PO reference was found, but the supplier identity needs review.' :
+          'QuickBooks PO selected, but one or more line, quantity, price, subtotal, total or tax checks failed.')
       }}));
       if (eligible) {
         createDraftBill(invoice, {...po, realm_id: window.quickbooksRealmId}, chosen.vendor);
