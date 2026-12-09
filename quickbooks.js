@@ -1039,10 +1039,19 @@
   // executes first (or auth startup is delayed), wait and attach the handlers
   // as soon as the shared client becomes available instead of leaving a dead button.
   if (!initializeQuickBooks()) {
+    status.textContent = 'Connecting account services…';
     const waitForSupabase = window.setInterval(() => {
-      if (initializeQuickBooks()) window.clearInterval(waitForSupabase);
+      if (initializeQuickBooks()) {
+        window.clearInterval(waitForSupabase);
+        return;
+      }
     }, 100);
-    window.setTimeout(() => window.clearInterval(waitForSupabase), 15000);
-    setStatus('Connecting account services…');
+    window.setTimeout(() => {
+      window.clearInterval(waitForSupabase);
+      if (!window.conficelSupabase) {
+        status.textContent = 'ConfiCel sign-in services did not load. Refresh the page; if this continues, check the Supabase browser configuration.';
+        status.classList.add('error');
+      }
+    }, 15000);
   }
 })();
