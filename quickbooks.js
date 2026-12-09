@@ -631,7 +631,6 @@
       matchPanel.append(section);
     };
     addSection('Possible purchase orders', poMatches, 'po');
-    const invoicePoNumber = String(invoice.purchaseOrderNumber || invoice.poNumber || invoice.poReference || invoice.customerPO || '').trim();
     const exactPoMatches = invoicePoNumber ? poMatches.filter(po => normalizeMatchText(po.doc_number) === normalizeMatchText(invoicePoNumber)) : [];
     const useSelectedPo = po => {
       const result = renderPoLineComparison(invoice, po);
