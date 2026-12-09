@@ -409,7 +409,7 @@
     };
     const view = pick(source, [
       'documentType','documentSubtype',
-      'quotationNumber','quotationDate','validUntil','quoteReference','customerRFQ','customerPR','customerPO',
+      'quotationNumber','quotationDate','validUntil','quoteReference','relatedDocumentReferences','documentIdentifiers','amountSummaryRows','customerRFQ','customerPR','customerPO',
       'purchaseOrderNumber','orderDate','requiredByDate','proformaInvoiceNumber','proformaInvoiceDate',
       'supplier','supplierAddress','supplierContact','supplierEmail','supplierGSTIN',
       'buyerCustomer','buyerAddress','buyerContact','buyerEmail','buyerGSTIN','consigneeShipTo',
@@ -547,6 +547,25 @@
     const note = document.querySelector('.review-note');
     if (!body || !table) return;
     extractedDocument = data && typeof data === 'object' ? data : {};
+    // Preserve the printed final PO total independently from subtotal and tax.
+    if (/purchase\\s*order/i.test(String(extractedDocument.documentType || ''))) {
+      const hasValue = value => value !== undefined && value !== null && String(value).trim() !== '';
+      if (!hasValue(extractedDocument.orderTotal) || !hasValue(extractedDocument.documentTotal)) {
+        const rows = Array.isArray(extractedDocument.amountSummaryRows) ? extractedDocument.amountSummaryRows : [];
+        const fields = Array.isArray(extractedDocument.documentFields) ? extractedDocument.documentFields : [];
+        const explicit = [...rows, ...fields].find(row => /^(?:order\\s*total|po\\s*total|grand\\s*total|total\\s*due|total)$/i.test(String(row.label || '').trim()) && hasValue(row.amount ?? row.value));
+        let total = explicit ? String(explicit.amount ?? explicit.value).trim() : '';
+        if (!total) {
+          const raw = String(extractedDocument.rawText || '');
+          const match = raw.match(/(?:ORDER\\s*TOTAL|PO\\s*TOTAL|GRAND\\s*TOTAL|TOTAL\\s*DUE|TOTAL)\\s*[:：]?\\s*(?:USD|US\\s*DOLLARS?|\\$)?\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)/i);
+          if (match) total = match[1].replace(/,/g, '');
+        }
+        if (total) {
+          if (!hasValue(extractedDocument.orderTotal)) extractedDocument.orderTotal = total;
+          if (!hasValue(extractedDocument.documentTotal)) extractedDocument.documentTotal = total;
+        }
+      }
+    }
     showOriginalDocumentPreview();
     const remarksWrap = document.getElementById('invoice-remarks-wrap');
     if (remarksWrap) remarksWrap.hidden = false;
