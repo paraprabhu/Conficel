@@ -13,6 +13,7 @@ const INVOICE_PROMPT = `You are a careful business-document data extraction syst
   "documentIdentifiers": [{"type":"","label":"","value":""}],
   "relatedDocumentReferences": [{"documentType":"","label":"","value":"","date":""}],
   "waybillNumber": "", "billOfLadingNumber": "", "shipmentReference": "", "trackingNumber": "",
+  "quoteReference": "",
   "supplier": "", "supplierGSTIN": "", "supplierAddress": "", "supplierContact": "",
   "buyerCustomer": "", "buyerGSTIN": "", "buyerAddress": "",
   "consigneeShipTo": "", "state": "", "stateCode": "", "purchaseOrderNumber": "",
