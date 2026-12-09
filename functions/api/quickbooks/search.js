@@ -66,9 +66,9 @@ function normalizeRecord(type,value){
 export async function onRequestGet({request,env}){
   if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY||!env.SUPABASE_SERVICE_ROLE_KEY||!env.INTUIT_TOKEN_ENCRYPTION_KEY)
     return json({error:"QuickBooks company search is not configured."},503);
-  const bearer=(request.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];
+  const bearer=(request.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
   if(!bearer)return json({error:"Sign in required."},401);
-  const base=env.SUPABASE_URL.replace(/\\/$/,"");
+  const base=env.SUPABASE_URL.replace(/\/$/,"");
   const auth=await fetch(base+"/auth/v1/user",{headers:{apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+bearer}});
   if(!auth.ok)return json({error:"Your ConfiCel session is invalid or expired."},401);
   const user=await auth.json();if(!user?.id)return json({error:"Could not identify the signed-in user."},401);
