@@ -26,7 +26,12 @@
   const supplier = doc => normalize(first(doc, ['supplier','supplierName','vendor','vendorName']));
   const quoteNumber = doc => first(doc, ['quotationNumber','quoteNumber','quotationNo','quoteNo','documentNumber']);
   const poNumber = doc => first(doc, ['purchaseOrderNumber','poNumber','poReference','customerPO','orderNumber','documentNumber']);
-  const quoteReferenceOnPo = doc => first(doc, ['quotationNumber','quoteNumber','quotationNo','quoteNo','quoteReference','quotationReference','referenceQuotation']);
+  const quoteReferenceOnPo = doc => {
+    const refs = Array.isArray(doc?.relatedDocumentReferences) ? doc.relatedDocumentReferences : [];
+    const quotationRef = refs.find(ref => /quotation|quote|estimate/i.test(String(ref.documentType || '') + ' ' + String(ref.label || '')) && String(ref.value || '').trim());
+    if (quotationRef) return String(quotationRef.value).trim();
+    return first(doc, ['quoteReference','quotationReference','referenceQuotation','customerQuotationReference']);
+  };
   const lines = doc => Array.isArray(doc?.lineItems) ? doc.lineItems : [];
 
   function compareLines(source, target, allowPartial) {
