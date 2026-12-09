@@ -15,7 +15,9 @@
     }
   });
 
-  if (!button || !status || !window.conficelSupabase) return;
+  if (!button || !status) return;
+  const initializeQuickBooks = () => {
+    if (!window.conficelSupabase) return false;
   let companyButton = null;
   let disconnectButton = null;
   let vendorsButton = null;
@@ -1030,4 +1032,17 @@
   });
 
   refreshStatus();
+    return true;
+  };
+
+  // auth.js creates the Supabase client during its own startup. If this file
+  // executes first (or auth startup is delayed), wait and attach the handlers
+  // as soon as the shared client becomes available instead of leaving a dead button.
+  if (!initializeQuickBooks()) {
+    const waitForSupabase = window.setInterval(() => {
+      if (initializeQuickBooks()) window.clearInterval(waitForSupabase);
+    }, 100);
+    window.setTimeout(() => window.clearInterval(waitForSupabase), 15000);
+    setStatus('Connecting account services…');
+  }
 })();
