@@ -792,6 +792,128 @@
 
   // Automatically load the connected company's supplier, PO and bill records.
   // Data remains in memory for the signed-in user and is cleared on account change/sign-out.
+  let latestExtractedDocument = null;
+  let universalSearchInFlight = false;
+  let universalSearchPanel = null;
+
+  function ensureUniversalSearchPanel() {
+    if (universalSearchPanel) return universalSearchPanel;
+    universalSearchPanel = createRecordsPanel('Universal accounting search');
+    universalSearchPanel.hidden = false;
+    const anchor = document.getElementById('document-match-status');
+    if (anchor) anchor.insertAdjacentElement('afterend', universalSearchPanel);
+    else if (matchPanel) matchPanel.insertAdjacentElement('afterend', universalSearchPanel);
+    return universalSearchPanel;
+  }
+
+  async function searchQuickBooksCompany(documentData) {
+    if (!activeRealmId || !documentData || universalSearchInFlight) return;
+    universalSearchInFlight = true;
+    const panel = ensureUniversalSearchPanel();
+    panel.replaceChildren();
+    const progress = document.createElement('p');
+    progress.textContent = 'Searching your connected QuickBooks company across accounting record categories…';
+    progress.style.cssText = 'font-size:12px;color:#475569;margin:0;';
+    panel.append(progress);
+    try {
+      const session = await getSession();
+      const requestSearch = () => fetch('/api/quickbooks/search?realm_id=' + encodeURIComponent(activeRealmId), {
+        headers:{authorization:'Bearer '+session.access_token}, cache:'no-store'
+      });
+      let response = await requestSearch();
+      let result = await response.json().catch(() => ({}));
+      if (response.status === 409 && result.code === 'refresh_required') {
+        const refresh = await fetch('/api/quickbooks/refresh', {
+          method:'POST',
+          headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
+          body:JSON.stringify({realm_id:activeRealmId}), cache:'no-store'
+        });
+        const refreshed = await refresh.json().catch(() => ({}));
+        if (!refresh.ok) throw new Error(refreshed.error || 'Could not refresh the QuickBooks session.');
+        response = await requestSearch();
+        result = await response.json().catch(() => ({}));
+      }
+      if (!response.ok || !Array.isArray(result.records)) throw new Error(result.error || 'Could not search QuickBooks company records.');
+      const accounting = window.ConfiCelAccounting;
+      if (accounting) {
+        // Register the live QuickBooks adapter against the shared provider-neutral contract.
+        accounting.registerProvider('quickbooks', {
+          searchRecords: async () => ({
+            records: result.records.map(record => ({
+              ...record, companyId: result.company_id
+            })),
+            errors: result.errors || []
+          })
+        });
+        const normalized = await accounting.searchAll({
+          providers:['quickbooks'], companyId:result.company_id,
+          document:documentData
+        });
+        result.records = normalized.records;
+        result.errors = normalized.errors;
+      }
+      panel.replaceChildren();
+      const title = document.createElement('strong');
+      title.textContent = 'Live accounting search · QuickBooks (' + result.record_count + ' records)';
+      title.style.cssText = 'display:block;font-size:13px;color:#172033;margin-bottom:6px;';
+      panel.append(title);
+      const categories = document.createElement('p');
+      categories.textContent = Object.entries(result.categories || {}).map(([name,value]) =>
+        name + ': ' + value.count + (value.complete ? '' : ' (incomplete)')
+      ).join(' · ');
+      categories.style.cssText = 'font-size:11px;line-height:1.6;color:#475569;margin:0 0 8px;';
+      panel.append(categories);
+      const reference = String(documentData.quoteReference || documentData.quotationNumber ||
+        documentData.purchaseOrderNumber || documentData.poNumber || documentData.invoiceNumber ||
+        documentData.documentNumber || '').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
+      const total = amountValue(documentData.documentTotal ?? documentData.orderTotal ??
+        documentData.invoiceTotal ?? documentData.grandTotal ?? documentData.total);
+      const candidates = (result.records || []).map(record => {
+        const number = String(record.documentNumber || '').toLowerCase().replace(/[^a-z0-9]+/g,'');
+        const exactReference = !!reference && number === reference;
+        const amountClose = total !== null && record.total !== null && Math.abs(total - Number(record.total)) <= 0.02;
+        return {...record, exactReference, amountClose};
+      }).filter(record => record.exactReference || record.amountClose).slice(0,12);
+      const note = document.createElement('p');
+      note.textContent = candidates.length
+        ? 'Potential accounting candidates (' + candidates.length + '). These are suggestions only; validate party roles and line items before confirming a match.'
+        : 'No exact document-number or total candidates were identified in the returned records. This is not a confirmed no-match if any categories failed or were incomplete.';
+      note.style.cssText = 'font-size:11px;color:#475569;margin:0 0 7px;';
+      panel.append(note);
+      candidates.forEach(record => {
+        const item = document.createElement('p');
+        item.textContent = record.entityType + ' #' + (record.documentNumber || record.externalId) +
+          ' · ' + (record.partyName || 'Party not specified') +
+          ' · ' + (record.currency || '') + ' ' + (record.total == null ? 'amount unavailable' : Number(record.total).toFixed(2)) +
+          (record.exactReference ? ' · Exact reference' : '') +
+          (record.amountClose ? ' · Same total' : '');
+        item.style.cssText = 'font-size:11px;color:#334155;margin:5px 0;line-height:1.5;';
+        panel.append(item);
+      });
+      if (result.errors?.length || result.complete === false) {
+        const warning = document.createElement('p');
+        warning.textContent = 'Partial QuickBooks search: ' + (result.errors || []).map(error => error.type + ': ' + error.message).join(' · ');
+        warning.style.cssText = 'font-size:11px;color:#92400e;margin:8px 0 0;';
+        panel.append(warning);
+      } else {
+        const complete = document.createElement('p');
+        complete.textContent = 'All requested QuickBooks categories returned successfully. Read-only search; no accounting records were changed.';
+        complete.style.cssText = 'font-size:11px;color:#15803d;margin:8px 0 0;';
+        panel.append(complete);
+      }
+      panel.hidden = false;
+    } catch (error) {
+      panel.replaceChildren();
+      const warning = document.createElement('p');
+      warning.textContent = 'QuickBooks accounting search unavailable: ' + (error.message || 'Unknown error.');
+      warning.style.cssText = 'font-size:12px;color:#b45309;';
+      panel.append(warning);
+      panel.hidden = false;
+    } finally {
+      universalSearchInFlight = false;
+    }
+  }
+
   async function autoLoadQuickBooksRecords(realmId, force=false) {
     if (!realmId) return;
     if (autoLoadPromise) return autoLoadPromise;
@@ -874,11 +996,16 @@
     setStatus('QuickBooks sandbox connected successfully.');
     history.replaceState(null, '', window.location.pathname);
   }
-  document.addEventListener('conficel:invoice-extracted', event => {
-    latestInvoice = event.detail?.document || null;
-    if (latestInvoice && latestInvoice.documentType && /cheque/i.test(String(latestInvoice.documentType))) return;
-    if (activeRealmId) autoLoadQuickBooksRecords(activeRealmId);
-    if (purchaseOrderRecords.length || billRecords.length || vendorRecords.length) renderInvoiceMatches(latestInvoice);
+  document.addEventListener('conficel:document-extracted', event => {
+    latestExtractedDocument = event.detail?.document || null;
+    const type = String(event.detail?.documentType || '').toLowerCase();
+    if (!latestExtractedDocument || type.includes('cheque')) return;
+    if (type.includes('invoice') || type.includes('tax-invoice')) latestInvoice = latestExtractedDocument;
+    if (activeRealmId) {
+      searchQuickBooksCompany(latestExtractedDocument);
+      autoLoadQuickBooksRecords(activeRealmId);
+    }
+    if (latestInvoice && (purchaseOrderRecords.length || billRecords.length || vendorRecords.length)) renderInvoiceMatches(latestInvoice);
   });
 
   refreshStatus();
