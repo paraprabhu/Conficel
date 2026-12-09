@@ -680,29 +680,35 @@
   }
 
   function updateDocumentMatchStatus(isMatched, message) {
-    const candidates = Array.from(document.querySelectorAll('div,section,p,article'));
-    const status = candidates.find(el => {
-      if (el.children.length > 3) return false;
-      const text = String(el.textContent || '').trim().toUpperCase();
-      return text.includes('WAITING FOR QUOTATION MATCH') ||
-        text.includes('WAITING FOR PURCHASE ORDER MATCH') ||
-        text.includes('WAITING FOR DOCUMENT MATCH');
-    });
+    // This is the dedicated status element in the upload review workspace.
+    // The previous generic text search missed it because it starts hidden and
+    // is populated independently from the QuickBooks results panel.
+    const status = document.getElementById('document-match-status');
     if (!status) return;
-    status.style.background = isMatched ? '#f0fdf4' : '#fff7f7';
-    status.style.borderColor = isMatched ? '#86efac' : '#fca5a5';
-    status.style.color = isMatched ? '#166534' : '#991b1b';
-    status.style.borderRadius = '10px';
-    status.style.padding = '12px';
-    status.style.borderStyle = 'solid';
-    status.style.borderWidth = '1px';
-    const heading = status.querySelector('strong,b') || status;
-    heading.textContent = message;
-    const detail = status.querySelector('p');
-    if (detail) detail.textContent = isMatched
-      ? 'QuickBooks reference, customer and total have all been verified. Review the matched record before creating any accounting entry.'
-      : 'No verified QuickBooks record yet. Sending to accounting remains unavailable until the match is confirmed.';
+    status.hidden = false;
+    status.classList.toggle('is-match-verified', !!isMatched);
+    status.classList.toggle('is-match-waiting', !isMatched);
+    status.style.cssText = [
+      'display:block',
+      'margin:12px 0',
+      'padding:12px 14px',
+      'border:1px solid ' + (isMatched ? '#86efac' : '#fca5a5'),
+      'border-radius:10px',
+      'background:' + (isMatched ? '#f0fdf4' : '#fff7f7'),
+      'color:' + (isMatched ? '#166534' : '#991b1b')
+    ].join(';');
+    status.replaceChildren();
+    const heading = document.createElement('strong');
+    heading.textContent = isMatched ? 'MATCH VERIFIED' : (message || 'WAITING FOR QUICKBOOKS MATCH');
+    heading.style.cssText = 'display:block;font-size:12px;font-weight:800;';
+    const detail = document.createElement('p');
+    detail.textContent = isMatched
+      ? 'QuickBooks reference, customer and total are verified. You may proceed to the accounting transfer review.'
+      : 'No verified QuickBooks record yet. Accounting transfer remains unavailable until the match is confirmed.';
+    detail.style.cssText = 'margin:5px 0 0;font-size:11px;line-height:1.5;';
+    status.append(heading, detail);
     status.dataset.conficelMatchVerified = isMatched ? 'true' : 'false';
+    document.dispatchEvent(new CustomEvent(isMatched ? 'conficel:quickbooks-transfer-verified' : 'conficel:quickbooks-transfer-not-ready'));
   }
 
   document.addEventListener('conficel:document-match-verified', () => {
