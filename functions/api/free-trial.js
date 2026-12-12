@@ -52,27 +52,7 @@ export async function onRequestPost({request, env}) {
     const permit = await signPermit({jti:crypto.randomUUID(),userId:user.id,userEmail:'noreply@conficel.com',admin:true,fileSha256,mode,pageCount,exp:Date.now()+10*60*1000},env.TRIAL_HASH_SECRET);
     return json({allowed:true,admin:true,tokens_remaining:null,tokens_consumed:0,permit});
   }
-  // Verify a Turnstile challenge before creating a customer free-trial permit or consuming tokens.
-  const turnstileToken = typeof payload.turnstile_token === 'string' ? payload.turnstile_token : '';
-  if (!turnstileToken) return json({requires_turnstile:true},428);
-  if (!env.TURNSTILE_SECRET_KEY) return json({error:'Free-trial security check is not configured. Please try again later.'},503);
-  const turnstileForm = new FormData();
-  turnstileForm.append('secret', env.TURNSTILE_SECRET_KEY);
-  turnstileForm.append('response', turnstileToken);
-  const clientIp = request.headers.get('CF-Connecting-IP');
-  if (clientIp) turnstileForm.append('remoteip', clientIp);
-  let turnstileResult;
-  try {
-    const verifyResponse = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {method:'POST',body:turnstileForm});
-    turnstileResult = await verifyResponse.json();
-  } catch {
-    return json({error:'Could not verify the security check. Please try again.'},503);
-  }
-  const verifiedHostname = String(turnstileResult?.hostname || '').toLowerCase();
-  const allowedTurnstileHostname = verifiedHostname === 'conficel.com' || verifiedHostname === 'www.conficel.com' || verifiedHostname === 'conficel.pages.dev' || verifiedHostname.endsWith('.conficel.pages.dev');
-  if (!turnstileResult?.success || !allowedTurnstileHostname) {
-    return json({error:'Security check expired or failed. Please complete it again.'},403);
-  }
+  // Device registration and Cloudflare verification happen once after sign-in.
   if (!/^[a-f0-9-]{32,64}$/i.test(deviceId)) return json({error:'Device identifier is missing. Refresh and try again.'},400);
 
   // Cloudflare supplies CF-Connecting-IP at the edge. Only its hash is stored.
@@ -107,34 +87,7 @@ export async function onRequestPost({request, env}) {
     return json({error:'Could not verify your paid token balance. Please try again.'},503);
   }
 
-  // Register this verified device before the free-token RPC checks free_trial_devices.
-  // Paid-token consumption above remains first, and the database keeps its cross-account device protection.
-  const registrationResponse = await fetch(base + '/rest/v1/rpc/register_conficel_trial_device', {
-    method:'POST',
-    headers:{
-      apikey:env.SUPABASE_SERVICE_ROLE_KEY,
-      authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,
-      'content-type':'application/json'
-    },
-    body:JSON.stringify({
-      p_user_id:user.id,
-      p_device_hash:deviceHash,
-      p_ip_hash:ipHash
-    })
-  });
-  const registrationResult = await registrationResponse.json().catch(()=>null);
-  if (!registrationResponse.ok || !registrationResult?.allowed) {
-    await fetch(base + '/rest/v1/extraction_permits?jti=eq.'+jti,{
-      method:'DELETE',
-      headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY}
-    });
-    const reason = registrationResult?.reason || 'device_registration_failed';
-    const message = reason === 'device_already_used'
-      ? 'The free trial has already been activated on this device. Sign in with the original account or choose a paid plan.'
-      : 'Could not register this device for the free allowance. Please try again.';
-    return json({allowed:false,reason,message}, reason === 'device_already_used' ? 403 : 503);
-  }
-
+  // The device must already be registered during sign-in; uploads do not trigger Turnstile.
   const rpcResponse = await fetch(base + '/rest/v1/rpc/consume_conficel_free_tokens', {
     method:'POST',
     headers:{
