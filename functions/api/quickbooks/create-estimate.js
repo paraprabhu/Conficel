@@ -52,7 +52,7 @@ export async function onRequestPost({request,env}){
  if(!customer){
   const createdCustomer=await qbo(root+"/customer?requestid="+await requestId(user.id+"|"+realm+"|Customer|"+norm(customerName)),token,{method:"POST",body:JSON.stringify({DisplayName:customerName.slice(0,100),CompanyName:customerName.slice(0,100),Notes:"Created by ConfiCel while preparing quotation "+number+"."})});
   customer=createdCustomer.p?.Customer;
-  if(!createdCustomer.r.ok||!customer)return json({error:"QuickBooks could not create the missing customer. No Estimate was created.",intuit_message:createdCustomer.p?.Fault?.Error?.[0]?.Message||null,intuit_detail:createdCustomer.p?.Fault?.Error?.[0]?.Detail||null},502);
+  if(!createdCustomer.r.ok||!customer){const fault=createdCustomer.p?.Fault?.Error?.[0];console.error("[QB_ESTIMATE] Customer creation rejected by Intuit",{http_status:createdCustomer.r.status,intuit_code:fault?.code||null,intuit_message:fault?.Message||null,intuit_detail:fault?.Detail||null});return json({error:"QuickBooks rejected customer creation. No Estimate was created.",intuit_http_status:createdCustomer.r.status,intuit_code:fault?.code||null,intuit_message:fault?.Message||null,intuit_detail:fault?.Detail||null},422);}
   customerCreated=true;
  }
 
