@@ -1313,6 +1313,93 @@
     }
   });
 
+  let quickbooksCreateEstimateAction = null;
+  function renderUniversalDestinationAction(documentData, destination) {
+    if (!destination || destination.entity !== 'Estimate' || !documentData) return;
+    const panel = ensureUniversalSearchPanel();
+    const old = panel.querySelector('[data-qbo-estimate-action]');
+    if (old) old.remove();
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'margin:10px 0;padding:12px;border:1px solid #bfdbfe;border-radius:10px;background:#eff6ff;';
+    const title = document.createElement('strong');
+    title.textContent = 'QUICKBOOKS DESTINATION · ESTIMATE';
+    title.style.cssText = 'display:block;font-size:12px;color:#1e3a8a;margin-bottom:5px;';
+    const detail = document.createElement('p');
+    detail.textContent = 'Create this quotation as an Estimate in your connected QuickBooks Sandbox. ConfiCel will check for duplicate quotation numbers and verify the customer and items first.';
+    detail.style.cssText = 'font-size:11px;color:#334155;margin:0 0 9px;';
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'button button-primary';
+    action.textContent = 'ADD QUOTATION TO QUICKBOOKS';
+    action.dataset.qboEstimateAction = 'true';
+    action.style.cssText = 'width:100%;background:#15803d;border-color:#15803d;color:#fff;';
+    action.addEventListener('click', async () => {
+      const docNumber = documentData.documentNumber || documentData.quotationNumber || documentData.quoteNumber || documentData.estimateNumber || '';
+      if (!window.confirm('Create quotation ' + (docNumber || '(number not detected)') + ' as an Estimate in QuickBooks SANDBOX? No invoice or payment will be created.')) return;
+      action.disabled = true;
+      action.textContent = 'Adding Estimate to QuickBooks…';
+      document.dispatchEvent(new CustomEvent('conficel:quickbooks-transfer-started'));
+      try {
+        const session = await getSession();
+        const payloadDocument = {
+          ...documentData,
+          documentNumber:docNumber,
+          buyerCustomer:documentData.buyerCustomer || documentData.customer || documentData.customerName || documentData.buyer || '',
+          documentDate:documentData.documentDate || documentData.quotationDate || documentData.date || '',
+          grandTotal:documentData.grandTotal ?? documentData.quotationTotal ?? documentData.invoiceTotal ?? documentData.total,
+          lineItems:Array.isArray(documentData.lineItems) ? documentData.lineItems : []
+        };
+        const send = () => fetch('/api/quickbooks/create-estimate', {
+          method:'POST',
+          headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
+          body:JSON.stringify({realm_id:activeRealmId,document:payloadDocument}),
+          cache:'no-store'
+        });
+        let response = await send();
+        let result = await response.json().catch(() => ({}));
+        if (response.status === 409 && result.code === 'refresh_required') {
+          const refresh = await fetch('/api/quickbooks/refresh', {
+            method:'POST',
+            headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
+            body:JSON.stringify({realm_id:activeRealmId || ''}),
+            cache:'no-store'
+          });
+          const refreshed = await refresh.json().catch(() => ({}));
+          if (!refresh.ok) throw new Error(refreshed.error || 'Could not refresh QuickBooks connection.');
+          response = await send();
+          result = await response.json().catch(() => ({}));
+        }
+        if (!response.ok || !result.ok || !result.estimate) {
+          const candidates = Array.isArray(result.customer_candidates) ? ' Matching customers: ' + result.customer_candidates.map(x=>x.name+' (ID '+x.id+')').join(', ') : '';
+          const items = Array.isArray(result.quickbooks_item_candidates) ? ' Matching items: ' + result.quickbooks_item_candidates.map(x=>x.name+' (ID '+x.id+')').join(', ') : '';
+          throw new Error((result.error || 'QuickBooks did not confirm Estimate creation.') + candidates + items);
+        }
+        action.textContent = 'ESTIMATE ADDED · #' + result.estimate.document_number;
+        action.style.background = '#15803d';
+        action.disabled = true;
+        const confirmation = document.createElement('p');
+        confirmation.style.cssText = 'font-size:11px;color:#166534;margin:8px 0 0;';
+        confirmation.textContent = 'Created in QuickBooks Sandbox · Estimate ID ' + result.estimate.id + ' · Total ' + Number(result.estimate.total).toFixed(2);
+        wrap.append(confirmation);
+        document.dispatchEvent(new CustomEvent('conficel:quickbooks-transfer-complete'));
+        setStatus('QuickBooks Sandbox Estimate created · #' + result.estimate.document_number);
+      } catch (error) {
+        action.disabled = false;
+        action.textContent = 'RETRY ADD TO QUICKBOOKS';
+        let diagnostic = wrap.querySelector('[data-qbo-estimate-error]');
+        if (!diagnostic) { diagnostic=document.createElement('p'); diagnostic.dataset.qboEstimateError='true'; diagnostic.setAttribute('role','alert'); wrap.append(diagnostic); }
+        diagnostic.style.cssText = 'font-size:11px;color:#9a3412;background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:9px;margin:8px 0 0;overflow-wrap:anywhere;';
+        diagnostic.textContent = 'Estimate not created: ' + (error.message || 'Check QuickBooks Sandbox before retrying.');
+        document.dispatchEvent(new CustomEvent('conficel:quickbooks-transfer-failed'));
+        setStatus(error.message || 'QuickBooks Estimate creation failed.', true);
+      }
+    });
+    wrap.append(title,detail,action);
+    panel.append(wrap);
+    panel.hidden = false;
+    quickbooksCreateEstimateAction = action;
+  }
+
   document.addEventListener('conficel:document-extracted', event => {
     const type = String(event.detail?.documentType || '').toLowerCase();
     latestExtractedDocument = event.detail?.document ? {...event.detail.document, _conficelDocumentType:type} : null;
@@ -1323,6 +1410,7 @@
         entity:'ReviewRequired', label:'Review document type before saving', action:'review', documentType:type
       }
     }));
+    if (destination?.entity === 'Estimate') renderUniversalDestinationAction(latestExtractedDocument, destination);
     if (type.includes('invoice') || type.includes('tax-invoice')) latestInvoice = latestExtractedDocument;
     if (activeRealmId) {
       searchQuickBooksCompany(latestExtractedDocument);
