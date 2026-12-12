@@ -211,8 +211,7 @@
           quickBooksPoMatch.amountMatches === true &&
           quickBooksPoMatch.vendorMatches === true &&
           quickBooksPoMatch.searchComplete === true;
-        const ok = quickBooksPoMatch.matched === true && checksPassed &&
-          universalMatchIsAuthoritative('PurchaseOrder', number);
+        const ok = quickBooksPoMatch.matched === true && checksPassed;
         render(ok ? 'MATCH CONFIRMED · INVOICE AGAINST PO ' + number : 'MATCH REVIEW REQUIRED',
           ok, ok ? 'Company-wide QuickBooks candidate matches party identity, document reference and total amount. Date: ' + (quickBooksPoMatch.dateMatches ? 'also matches. ' : 'differs or is unavailable; review advised. ') + (quickBooksPoMatch.reason || '') : (quickBooksPoMatch.reason || 'The QuickBooks candidate needs review; no accounting transfer is enabled.'),
           number, 'invoice');
