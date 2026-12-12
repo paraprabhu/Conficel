@@ -14,6 +14,7 @@ function dateOnly(v){const s=clean(v);if(!s)return null;let m=s.match(/^(\d{4})-
 async function qbo(url,token,init={}){const r=await fetch(url,{...init,headers:{authorization:"Bearer "+token,accept:"application/json","content-type":"application/json",...(init.headers||{})}});const raw=await r.text();let p=null;try{p=raw?JSON.parse(raw):null;}catch{}return {r,p,raw};}
 async function requestId(value){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))).slice(0,16)).map(b=>b.toString(16).padStart(2,"0")).join("");}
 export async function onRequestPost({request,env}){
+ try {
  if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY||!env.SUPABASE_SERVICE_ROLE_KEY||!env.INTUIT_TOKEN_ENCRYPTION_KEY)return json({error:"QuickBooks Estimate creation is not configured."},503);
  const bearer=(request.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];if(!bearer)return json({error:"Sign in required."},401);
  const base=env.SUPABASE_URL.replace(/\/$/,"");
@@ -99,4 +100,8 @@ export async function onRequestPost({request,env}){
  const created=await qbo(root+"/estimate?requestid="+await requestId(user.id+"|"+realm+"|Estimate|"+number),token,{method:"POST",body:JSON.stringify(estimate)});
  const result=created.p?.Estimate;if(!created.r.ok||!result){const fault=created.p?.Fault?.Error?.[0];const rawFault=created.p?.Fault||created.p?.fault||created.p?.error||created.p?.Error||null;const diagnosticParts=["QuickBooks did not confirm Estimate creation.","HTTP "+created.r.status,fault?.code?"Code "+fault.code:"",fault?.Message||fault?.message||"",fault?.Detail||fault?.detail||"",rawFault&& !fault?JSON.stringify(rawFault).slice(0,1200):"",!created.p?(created.raw||"").slice(0,1200):""].filter(Boolean);return json({error:diagnosticParts.join(" | "),intuit_http_status:created.r.status,intuit_content_type:created.r.headers.get("content-type")||null,intuit_code:fault?.code||null,intuit_message:fault?.Message||fault?.message||null,intuit_detail:fault?.Detail||fault?.detail||null,intuit_response:created.p?JSON.stringify(rawFault||created.p).slice(0,1800):(created.raw||"").slice(0,1800),customer_created:customerCreated,customer_id:String(customer.Id),items_created:createdItems},502);}
  return json({ok:true,estimate:{id:String(result.Id),document_number:String(result.DocNumber||number),total:Number(result.TotalAmt||0),customer:result.CustomerRef?.name||customer.DisplayName||customerName},created_records:{customer:customerCreated?{id:String(customer.Id),name:customer.DisplayName||customerName}:null,items:createdItems},message:"Estimate created successfully in QuickBooks Sandbox. Existing customer/items were reused; missing customer/service items were created only when unambiguous. No invoice, payment or other transaction was created."});
+ } catch(error) {
+  console.error("QuickBooks Estimate creation failed unexpectedly", error);
+  return json({error:"Estimate creation failed unexpectedly inside ConfiCel. No success was confirmed. Check Cloudflare Worker logs before retrying.",diagnostic:error instanceof Error?error.message:String(error)},500);
+ }
 }
