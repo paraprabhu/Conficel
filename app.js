@@ -154,7 +154,15 @@
     document.dispatchEvent(new CustomEvent('conficel:document-cleared'));
     document.dispatchEvent(new CustomEvent('conficel:document-selected', {detail:{fileName:candidate.name, documentType:selectedDocumentType, mode:currentMode}}));
   }
-  fileInput.addEventListener('change', event => showFile(event.target.files[0]));
+  // Reset the native input before opening the picker so selecting the same file again
+  // still fires a change event. Handle both input and change for browser consistency.
+  fileInput.addEventListener('click', () => { fileInput.value = ''; });
+  const handleFileSelection = event => {
+    const candidate = event.currentTarget?.files?.[0] || fileInput.files?.[0];
+    if (candidate) showFile(candidate);
+  };
+  fileInput.addEventListener('input', handleFileSelection);
+  fileInput.addEventListener('change', handleFileSelection);
   removeButton.addEventListener('click', () => {
     resetProgress();
     clearOriginalPreviewUrl();
