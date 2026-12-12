@@ -459,7 +459,7 @@
         'label','rate','taxableAmount','amount'
       ])).filter(hasCapturedValue);
     }
-    Object.assign(view, pick(source, ['subtotal','taxDue','invoiceTotal']));
+    Object.assign(view, pick(source, ['subtotal','taxDue','invoiceTotal','grandTotal','grandTotalSource']));
     return pruneEmptyFields(view);
   }
 
@@ -549,25 +549,54 @@
     const note = document.querySelector('.review-note');
     if (!body || !table) return;
     extractedDocument = data && typeof data === 'object' ? data : {};
-    // Preserve the printed final PO total independently from subtotal and tax.
-    if (/purchase\s*order/i.test(String(extractedDocument.documentType || ''))) {
-      const hasValue = value => value !== undefined && value !== null && String(value).trim() !== '';
-      if (!hasValue(extractedDocument.orderTotal) || !hasValue(extractedDocument.documentTotal)) {
-        const rows = Array.isArray(extractedDocument.amountSummaryRows) ? extractedDocument.amountSummaryRows : [];
-        const fields = Array.isArray(extractedDocument.documentFields) ? extractedDocument.documentFields : [];
-        const explicit = [...rows, ...fields].find(row => /^(?:order\s*total|po\s*total|grand\s*total|total\s*due|total)$/i.test(String(row.label || '').trim()) && hasValue(row.amount ?? row.value));
-        let total = explicit ? String(explicit.amount ?? explicit.value).trim() : '';
-        if (!total) {
-          const raw = String(extractedDocument.rawText || '');
-          const match = raw.match(/(?:ORDER\s*TOTAL|PO\s*TOTAL|GRAND\s*TOTAL|TOTAL\s*DUE|TOTAL)\s*[:：]?\s*(?:USD|US\s*DOLLARS?|\\$)?\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)/i);
-          if (match) total = match[1].replace(/,/g, '');
-        }
-        if (total) {
-          if (!hasValue(extractedDocument.orderTotal)) extractedDocument.orderTotal = total;
-          if (!hasValue(extractedDocument.documentTotal)) extractedDocument.documentTotal = total;
-        }
+  function applyGrandTotalLogic(doc) {
+    const present = value => value !== undefined && value !== null && String(value).trim() !== '';
+    const money = value => {
+      if (!present(value)) return null;
+      const raw = String(value).trim();
+      const negative = /^\\(.*\\)$/.test(raw) || /^-/.test(raw);
+      const parsed = Number(raw.replace(/[(),]/g, '').replace(/[^0-9.]/g, ''));
+      return Number.isFinite(parsed) ? (negative ? -parsed : parsed) : null;
+    };
+    const labelTotal = /^(?:grand\\s*total|order\\s*total|po\\s*total|invoice\\s*total|total\\s*due|amount\\s*payable|net\\s*payable|total\\s*amount|total)$/i;
+    const rows = [
+      ...(Array.isArray(doc.amountSummaryRows) ? doc.amountSummaryRows : []),
+      ...(Array.isArray(doc.documentFields) ? doc.documentFields : [])
+    ];
+    let explicit = rows.find(row => labelTotal.test(String(row.label || '').trim()) && present(row.amount ?? row.value));
+    let total = explicit ? (row => String(row.amount ?? row.value).trim())(explicit) : '';
+    let source = explicit ? 'extracted' : '';
+    let sourceLabel = explicit ? String(explicit.label || 'Grand Total') : '';
+    if (!present(total)) {
+      const raw = String(doc.rawText || '');
+      const match = raw.match(/(?:GRAND\\s*TOTAL|ORDER\\s*TOTAL|PO\\s*TOTAL|INVOICE\\s*TOTAL|TOTAL\\s*DUE|AMOUNT\\s*PAYABLE|NET\\s*PAYABLE|TOTAL\\s*AMOUNT)\\s*[:：]?\\s*(?:USD|US\\s*DOLLARS?|\\$|INR|₹|EUR|€|GBP|£)?\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)/i);
+      if (match) { total = match[1].replace(/,/g, ''); source = 'extracted'; sourceLabel = match[0].split(/[0-9]/)[0].trim() || 'Printed total'; }
+    }
+    if (!present(total)) {
+      const subtotal = money(doc.subtotal ?? doc.taxableAmount);
+      const tax = money(doc.taxDue ?? doc.totalTax);
+      const discount = money(doc.discount) ?? 0;
+      const charges = money(doc.otherCharges) ?? 0;
+      const freight = money(doc.freightCharges) ?? 0;
+      if (subtotal !== null && (tax !== null || present(doc.taxDue) || present(doc.totalTax))) {
+        total = (subtotal + (tax ?? 0) - discount + charges + freight).toFixed(2);
+        source = 'calculated';
+        sourceLabel = 'Calculated from subtotal, tax, discount and charges';
       }
     }
+    if (!present(total)) return doc;
+    doc.grandTotal = total;
+    doc.grandTotalSource = source;
+    doc.grandTotalLabel = sourceLabel || (source === 'calculated' ? 'Calculated Grand Total' : 'Grand Total');
+    doc.documentTotal = present(doc.documentTotal) ? doc.documentTotal : total;
+    const type = String(doc.documentType || '').toLowerCase();
+    if (/purchase\\s*order/.test(type) && !present(doc.orderTotal)) doc.orderTotal = total;
+    else if (/quotation|estimate|quote/.test(type) && !present(doc.quotationTotal)) doc.quotationTotal = total;
+    else if (/invoice|tax invoice/.test(type) && !present(doc.invoiceTotal)) doc.invoiceTotal = total;
+    return doc;
+  }
+
+    applyGrandTotalLogic(extractedDocument);
     showOriginalDocumentPreview();
     const remarksWrap = document.getElementById('invoice-remarks-wrap');
     if (remarksWrap) remarksWrap.hidden = false;
@@ -926,7 +955,7 @@
       if (currentMode !== 'cheque') {
         // One record per row: grouped columns for document details, each line item, tax, totals and remarks.
         const headerFields = Object.fromEntries(Object.entries(exportDocument).filter(([key]) =>
-          !['lineItems','taxBreakdown','chargeBreakdown','subtotal','discount','taxDue','invoiceTotal','orderTotal','documentTotal','totalTax'].includes(key)));
+          !['lineItems','taxBreakdown','chargeBreakdown','subtotal','discount','taxDue','invoiceTotal','orderTotal','documentTotal','totalTax','grandTotal'].includes(key)));
         const columns = [];
         const groupMerges = [];
         const addGroup = (title, entries, color) => {
@@ -961,7 +990,7 @@
           ['taxDue','Tax Due',exportDocument.taxDue],
           ['invoiceTotal','Invoice Total',exportDocument.invoiceTotal],
           ['orderTotal','Order Total',exportDocument.orderTotal],
-          ['documentTotal','Document Total',exportDocument.documentTotal],
+          ['documentTotal','Document Total',exportDocument.documentTotal],\n          ['grandTotal','Grand Total',exportDocument.grandTotal],\n          ['grandTotalSource','Grand Total Source',exportDocument.grandTotalSource],
           ['totalTax','Total Tax',exportDocument.totalTax]
         ].filter(([, ,value]) => hasCapturedValue(value)));
         const rows = [
