@@ -26,9 +26,14 @@ export async function onRequestPost({request, env}) {
   const user = await userResponse.json();
   if (!user?.id || !user.email_confirmed_at) return json({error:'Verify your email before securing this device.'},403);
   if ((user.email || '').trim().toLowerCase() === 'noreply@conficel.com') return json({allowed:true,admin:true});
+  // The owner-designated laptop may be shared across test accounts.
+  // Namespace its device hash by account so each account retains its own 20-token allowance.
+  const adminDevice = typeof env.CONFICEL_ADMIN_DEVICE_ID === 'string'
+    && env.CONFICEL_ADMIN_DEVICE_ID.length >= 32
+    && deviceId === env.CONFICEL_ADMIN_DEVICE_ID;
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
   const [deviceHash,ipHash] = await Promise.all([
-    digest(deviceId,env.TRIAL_HASH_SECRET),
+    digest(adminDevice ? deviceId + ':' + user.id : deviceId,env.TRIAL_HASH_SECRET),
     digest(ip,env.TRIAL_HASH_SECRET)
   ]);
   const existingResponse = await fetch(base + '/rest/v1/free_trial_devices?device_hash=eq.'+deviceHash+'&select=user_id&limit=1', {
@@ -40,21 +45,25 @@ export async function onRequestPost({request, env}) {
     if (existing[0].user_id !== user.id) return json({allowed:false,reason:'device_already_used',message:'The free trial has already been activated on this device with another account.'},403);
     return json({allowed:true,already_registered:true});
   }
-  const turnstileToken = typeof payload.turnstile_token === 'string' ? payload.turnstile_token : '';
-  if (!turnstileToken) return json({requires_turnstile:true},428);
-  if (!env.TURNSTILE_SECRET_KEY) return json({error:'Cloudflare device verification is not configured.'},503);
-  const form = new FormData();
-  form.append('secret',env.TURNSTILE_SECRET_KEY);
-  form.append('response',turnstileToken);
-  if (ip !== 'unknown') form.append('remoteip',ip);
-  let verification;
-  try {
-    const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:form});
-    verification = await response.json();
-  } catch { return json({error:'Could not verify this device. Please try again.'},503); }
-  const host = String(verification?.hostname || '').toLowerCase();
-  const validHost = host === 'conficel.com' || host === 'www.conficel.com' || host === 'conficel.pages.dev' || host.endsWith('.conficel.pages.dev');
-  if (!verification?.success || !validHost) return json({error:'Cloudflare device verification expired or failed. Please sign in again.'},403);
+  // Only the explicitly configured owner laptop skips Turnstile. All other devices
+  // continue through the normal Cloudflare verification flow.
+  if (!adminDevice) {
+    const turnstileToken = typeof payload.turnstile_token === 'string' ? payload.turnstile_token : '';
+    if (!turnstileToken) return json({requires_turnstile:true},428);
+    if (!env.TURNSTILE_SECRET_KEY) return json({error:'Cloudflare device verification is not configured.'},503);
+    const form = new FormData();
+    form.append('secret',env.TURNSTILE_SECRET_KEY);
+    form.append('response',turnstileToken);
+    if (ip !== 'unknown') form.append('remoteip',ip);
+    let verification;
+    try {
+      const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:form});
+      verification = await response.json();
+    } catch { return json({error:'Could not verify this device. Please try again.'},503); }
+    const host = String(verification?.hostname || '').toLowerCase();
+    const validHost = host === 'conficel.com' || host === 'www.conficel.com' || host === 'conficel.pages.dev' || host.endsWith('.conficel.pages.dev');
+    if (!verification?.success || !validHost) return json({error:'Cloudflare device verification expired or failed. Please sign in again.'},403);
+  }
   const registration = await fetch(base + '/rest/v1/rpc/register_conficel_trial_device', {
     method:'POST',
     headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'content-type':'application/json'},
