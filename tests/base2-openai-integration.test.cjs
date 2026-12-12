@@ -166,3 +166,23 @@ test('cheque prompt preserves MICR as a complete line and forbids inferred compo
   assert.match(parser,/Do not split MICR digits into chequeNumber/);
   assert.match(parser,/numeric amountFigures value without adding a currency symbol/);
 });
+
+
+test('admin account may reserve and verify documents up to 500 pages while customer cap remains 20', () => {
+  const trial = read('functions/api/free-trial.js');
+  const parser = read('functions/api/openai-parse.js');
+  const app = read('app.js');
+  assert.match(trial,/pageCount > 500/);
+  assert.match(trial,/if \(pageCount > 20\)/);
+  assert.match(parser,/payload\.pageCount > \(isAdminPermit \? 500 : 20\)/);
+  assert.match(parser,/pageCount > 500/);
+  assert.match(app,/const maximumPages = isAdminAccount \? 500 : 20/);
+});
+
+test('admin page-limit exemption is tied to the verified info@conficel.com Supabase identity', () => {
+  const trial = read('functions/api/free-trial.js');
+  const parser = read('functions/api/openai-parse.js');
+  assert.match(trial,/user\.email \|\| ''\)\.trim\(\)\.toLowerCase\(\) === 'info@conficel\.com'/);
+  assert.match(parser,/payload\.userEmail === "info@conficel\.com"/);
+  assert.match(parser,/(user\.email \|\| ""\)\.trim\(\)\.toLowerCase\(\) === "info@conficel\.com"/);
+});
