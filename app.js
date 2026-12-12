@@ -867,7 +867,15 @@
     try {
       const pageCount = await countDocumentPages(file);
       setProgress(18, 'Checking document pages…');
-      if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > 20) throw new Error('This preview supports documents with 1 to 20 pages.');
+      const {data:{session:pageLimitSession},error:pageLimitSessionError} = await window.conficelSupabase.auth.getSession();
+      if (pageLimitSessionError || !pageLimitSession) throw new Error('Please sign in before extracting a document.');
+      const isAdminAccount = (pageLimitSession.user?.email || '').trim().toLowerCase() === 'info@conficel.com';
+      const maximumPages = isAdminAccount ? 500 : 20;
+      if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > maximumPages) {
+        throw new Error(isAdminAccount
+          ? 'Admin uploads support up to 500 pages per document. Split larger documents and retry.'
+          : 'Customer uploads support up to 20 pages per document.');
+      }
       const fileSha256 = await sha256File(file);
       setProgress(28, 'Verifying page allowance…');
       const allowance = await reserveFreeDocument(pageCount, fileSha256);

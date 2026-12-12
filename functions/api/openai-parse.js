@@ -94,9 +94,11 @@ async function verifyAndConsumePermit(request, env, input) {
     return { error: "Extraction authorization is invalid. Please reserve tokens again.", status: 403 };
   }
 
+  const isAdminPermit = payload.admin === true && payload.userEmail === "info@conficel.com" &&
+    (user.email || "").trim().toLowerCase() === "info@conficel.com";
   if (payload.userId !== user.id || payload.mode !== input.mode ||
       payload.pageCount !== input.pageCount || !Number.isInteger(payload.pageCount) ||
-      payload.pageCount < 1 || payload.pageCount > 20 ||
+      payload.pageCount < 1 || payload.pageCount > (isAdminPermit ? 500 : 20) ||
       !/^[a-f0-9]{64}$/.test(payload.fileSha256 || "") ||
       !Number.isFinite(payload.exp) || payload.exp < Date.now()) {
     return { error: "This extraction authorization has expired or does not match the selected document.", status: 403 };
@@ -111,8 +113,7 @@ async function verifyAndConsumePermit(request, env, input) {
 
   // Admin permits are HMAC-signed, short-lived and bound to the verified admin user and exact file.
   // They intentionally skip customer permit-table consumption and all device/IP trial checks.
-  if (payload.admin === true && payload.userEmail === "noreply@conficel.com" &&
-      (user.email || "").trim().toLowerCase() === "noreply@conficel.com") {
+  if (isAdminPermit) {
     return { userId: user.id, admin: true };
   }
 
@@ -170,7 +171,7 @@ export async function onRequestPost({ request, env }) {
     return jsonResponse({ error: "Cheque focus images are invalid. Please retry with the original cheque image." }, 400);
   }
   if (!["invoice", "cheque", "quotation", "other"].includes(mode)) return jsonResponse({ error: "Please select a supported document type." }, 400);
-  if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > 20) return jsonResponse({ error: "A valid document page count is required." }, 400);
+  if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > 500) return jsonResponse({ error: "A valid document page count between 1 and 500 is required." }, 400);
 
   const model = typeof env.OPENAI_MODEL === "string" ? env.OPENAI_MODEL.trim() : "";
   if (!model) {

@@ -35,7 +35,7 @@ export async function onRequestPost({request, env}) {
   const pageCount = Number(payload.page_count);
   const fileSha256 = typeof payload.file_sha256 === 'string' ? payload.file_sha256 : '';
   const mode = typeof payload.mode === 'string' ? payload.mode : '';
-  if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > 20) return json({error:'Invalid page count. A document must contain between 1 and 20 pages.'},400);
+  if (!Number.isInteger(pageCount) || pageCount < 1) return json({error:'Invalid page count. A document must contain at least 1 page.'},400);
   if (!/^[a-f0-9]{64}$/.test(fileSha256)) return json({error:'Document fingerprint is missing. Please select the file again.'},400);
   if (!['invoice','cheque','quotation','other'].includes(mode)) return json({error:'Please select a supported document type.'},400);
 
@@ -49,9 +49,11 @@ export async function onRequestPost({request, env}) {
 
   // Admin account is verified server-side and is exempt from customer device, IP and trial-token limits.
   if ((user.email || '').trim().toLowerCase() === 'info@conficel.com') {
+    if (pageCount > 500) return json({error:'Admin uploads are limited to 500 pages per document. Split larger documents and retry.'},400);
     const permit = await signPermit({jti:crypto.randomUUID(),userId:user.id,userEmail:'info@conficel.com',admin:true,fileSha256,mode,pageCount,exp:Date.now()+10*60*1000},env.TRIAL_HASH_SECRET);
     return json({allowed:true,admin:true,tokens_remaining:null,tokens_consumed:0,permit});
   }
+  if (pageCount > 20) return json({error:'Customer uploads are limited to 20 pages per document. Admin accounts may upload up to 500 pages.'},400);
   // Device registration and Cloudflare verification happen once after sign-in.
   if (!/^[a-f0-9-]{32,64}$/i.test(deviceId)) return json({error:'Device identifier is missing. Refresh and try again.'},400);
 
