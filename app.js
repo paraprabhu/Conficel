@@ -180,20 +180,21 @@
     if (remarksWrap) remarksWrap.hidden = true;
     const body = document.getElementById('preview-body');
     const table = document.querySelector('.data-table');
-    if (table) table.querySelector('thead').innerHTML = '<tr><th>Item</th><th>Qty</th><th>Amount (₹)</th></tr>';
-    if (body) body.innerHTML = '<tr><td contenteditable="true">Laboratory supplies</td><td contenteditable="true">2</td><td contenteditable="true">8,000.00</td></tr><tr><td contenteditable="true">Service charge</td><td contenteditable="true">1</td><td contenteditable="true">4,450.00</td></tr><tr class="total-row"><td colspan="2">Total (sample)</td><td>12,450.00</td></tr>';
+    if (table) table.querySelector('thead').innerHTML = '<tr><th>Extracted field</th><th>Value</th></tr>';
+    // Clear means no prior document values remain visible; sample/demo rows must not look like extracted data.
+    if (body) body.replaceChildren();
     const toolbar = document.querySelector('.preview-toolbar');
     if (toolbar) {
       toolbar.querySelector('b').textContent = 'extracted-data';
       toolbar.querySelector('small').textContent = 'Spreadsheet preview';
-      toolbar.querySelector('.preview-status').innerHTML = '<i></i> Sample data';
+      toolbar.querySelector('.preview-status').innerHTML = '<i></i> No document loaded';
     }
     const badge = document.querySelector('.preview-badge');
-    if (badge) badge.textContent = 'SAMPLE PREVIEW';
+    if (badge) badge.textContent = 'NO DOCUMENT';
     const reviewHeading = document.getElementById('review-heading');
-    if (reviewHeading) reviewHeading.textContent = 'Review your data';
+    if (reviewHeading) reviewHeading.textContent = 'No document selected';
     const note = document.querySelector('.review-note');
-    if (note) note.textContent = 'Extracted values become editable here after processing. Verify them before export.';
+    if (note) note.textContent = 'Upload a document to display extracted fields here.';
     setNotice('Previous document cleared. Choose the next PDF, JPG, PNG or WEBP document.');
   }
   clearDocumentButton?.addEventListener('click', clearCurrentDocument);
