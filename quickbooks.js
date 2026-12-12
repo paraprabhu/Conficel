@@ -1314,11 +1314,18 @@
   });
 
   let quickbooksCreateEstimateAction = null;
+  let quickbooksDestinationActionPanel = null;
   function renderUniversalDestinationAction(documentData, destination) {
     if (!destination || destination.entity !== 'Estimate' || !documentData) return;
-    const panel = ensureUniversalSearchPanel();
-    const old = panel.querySelector('[data-qbo-estimate-action]');
-    if (old) old.remove();
+    // Keep destination actions outside the live-search panel: searchQuickBooksCompany()
+    // clears and redraws that panel while loading, which previously erased this button.
+    if (!quickbooksDestinationActionPanel) {
+      quickbooksDestinationActionPanel = createRecordsPanel('QuickBooks save action');
+      const searchPanel = ensureUniversalSearchPanel();
+      searchPanel.insertAdjacentElement('afterend', quickbooksDestinationActionPanel);
+    }
+    const panel = quickbooksDestinationActionPanel;
+    panel.replaceChildren();
     const wrap = document.createElement('div');
     wrap.style.cssText = 'margin:10px 0;padding:12px;border:1px solid #bfdbfe;border-radius:10px;background:#eff6ff;';
     const title = document.createElement('strong');
