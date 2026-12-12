@@ -899,18 +899,18 @@
         return '';
       };
       const docTypeFour = String(documentData._conficelDocumentType || documentData.documentType ||
-        documentData.documentSubtype || documentData.subtype || '').toLowerCase();
+        documentData.documentSubtype || documentData.subtype || '').toLowerCase().replace(/[-_]+/g,' ');
       const relatedRefs = Array.isArray(documentData.relatedDocumentReferences) ? documentData.relatedDocumentReferences : [];
       const referenceKeys = docTypeFour.includes('purchase order') || docTypeFour === 'po'
         ? ['quoteReference','quotationReference','referenceQuotation','customerQuotationReference','relatedQuotationNumber','quotationNumber','quoteNumber','quotationNo','quoteNo']
         : docTypeFour.includes('invoice')
           ? ['purchaseOrderNumber','poNumber','poReference','customerPO','orderNumber','relatedDocumentNumber']
-          : ['relatedDocumentNumber','referenceNumber','reference','documentReference','quoteReference','quotationReference','purchaseOrderNumber','poNumber','poReference','customerPO','invoiceReference','invoiceNumber','quotationNumber','quoteNumber','documentNumber'];
+          : ['relatedDocumentNumber','referenceNumber','reference','documentReference','relatedQuotationNumber','quoteReference','quotationReference','purchaseOrderNumber','poNumber','poReference','customerPO','invoiceReference'];
       const labelledRef = relatedRefs.find(ref => {
         const label = String(ref.documentType || ref.label || '').toLowerCase();
         return String(ref.value || '').trim() && (
           (docTypeFour.includes('purchase order') && /quotation|quote|estimate/.test(label)) ||
-          (docTypeFour.includes('invoice') && /purchase order|\\bpo\\b/.test(label)) ||
+          (docTypeFour.includes('invoice') && /purchase order|\bpo\b/.test(label)) ||
           (!docTypeFour.includes('purchase order') && !docTypeFour.includes('invoice'))
         );
       });
