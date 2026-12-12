@@ -632,6 +632,12 @@
     };
     addSection('Possible purchase orders', poMatches, 'po');
     const exactPoMatches = invoicePoNumber ? poMatches.filter(po => normalizeMatchText(po.doc_number) === normalizeMatchText(invoicePoNumber)) : [];
+    const invoiceGrandTotal = amountValue(invoice.invoiceTotal ?? invoice.grandTotal ?? invoice.total);
+    const vendorAndAmountCandidates = poMatches.filter(po => {
+      const amountMatches = invoiceGrandTotal !== null && Math.abs(invoiceGrandTotal - Number(po.total_amount)) <= 0.02;
+      const vendorMatches = (!!chosen && ((!!po.vendor_id && po.vendor_id === chosen.vendor.id) || normalizeMatchText(po.vendor_name) === normalizeMatchText(chosen.vendor.display_name))) || supplierNameMatches(po.vendor_name);
+      return amountMatches && vendorMatches;
+    });
     const useSelectedPo = po => {
       const result = renderPoLineComparison(invoice, po);
       const total = amountValue(invoice.invoiceTotal ?? invoice.grandTotal ?? invoice.total);
@@ -639,14 +645,14 @@
       const tax = amountValue(invoice.taxDue ?? 0);
       const poSupplierMatch = supplierNameMatches(po.vendor_name) ||
         !!(chosen && po.vendor_id && po.vendor_id === chosen.vendor.id);
-      const referenceMatches = !!invoicePoNumber &&
+      const referenceMatches = !invoicePoNumber ||
         normalizeMatchText(invoicePoNumber) === normalizeMatchText(po.doc_number || po.id);
       const amountMatches = total !== null && Math.abs(total - Number(po.total_amount)) <= 0.02;
       const vendorMatches = !!chosen && ((!!po.vendor_id && po.vendor_id === chosen.vendor.id) || normalizeMatchText(po.vendor_name) === normalizeMatchText(chosen.vendor.display_name));
       const lineItemsMatch = !!(result && result.passed > 0 && result.exceptions === 0);
       const eligible = referenceMatches && amountMatches && vendorMatches && lineItemsMatch;
       const checks = [
-        referenceMatches ? 'PO reference matches' : 'PO reference missing or different',
+        invoicePoNumber ? (referenceMatches ? 'PO reference matches' : 'PO reference differs') : 'PO reference not extracted; unique vendor/amount candidate used',
         amountMatches ? 'invoice total matches' : 'invoice total differs or is unavailable',
         vendorMatches ? 'QuickBooks vendor matches' : 'vendor identity needs confirmation',
         lineItemsMatch ? 'all line items, quantities and unit prices match' : 'line-item comparison needs review'
@@ -671,13 +677,13 @@
       }
     };
     if (exactPoMatches.length === 1) {
-      // An exact invoice PO reference is the strongest signal: validate it automatically.
+      // Exact extracted PO reference: compare immediately.
       useSelectedPo(exactPoMatches[0]);
-    } else if (!invoicePoNumber && poMatches.length === 1) {
-      // If the invoice has no PO reference but QuickBooks returns exactly one
-      // supplier-linked candidate, run the same strict line/quantity/price/total
-      // checks automatically instead of asking the customer to click Compare.
-      useSelectedPo(poMatches[0]);
+    } else if (vendorAndAmountCandidates.length === 1) {
+      // No exact PO reference (or several broad supplier suggestions): if exactly
+      // one PO matches both the resolved vendor and invoice total, compare its
+      // line items automatically rather than asking for a manual click.
+      useSelectedPo(vendorAndAmountCandidates[0]);
     } else if (poMatches.length) {
       const chooser = document.createElement('div');
       chooser.style.cssText = 'margin:8px 0;padding:10px;border:1px solid #fcd34d;border-radius:9px;background:#fffbeb;';
