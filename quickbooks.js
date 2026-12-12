@@ -616,10 +616,10 @@
       const dateMatches = !!invoiceDate && !!poDate && invoiceDate === poDate;
       const vendorMatches = poSupplierMatch || (!!chosen && ((!!po.vendor_id && po.vendor_id === chosen.vendor.id) || normalizeMatchText(po.vendor_name) === normalizeMatchText(chosen.vendor.display_name)));
       const lineItemsMatch = true;
-      const eligible = universalSearchComplete && referenceMatches && dateMatches && amountMatches && vendorMatches;
+      const eligible = universalSearchComplete && referenceMatches && amountMatches && vendorMatches;
       const checks = [
         invoicePoNumber ? (referenceMatches ? 'document reference matches' : 'document reference differs') : 'document reference missing',
-        dateMatches ? 'document date matches' : 'document date differs or is missing',
+        dateMatches ? 'document date matches (informational)' : 'document date differs or is missing (review flag)',
         amountMatches ? 'total amount matches' : 'total amount differs or is unavailable',
         vendorMatches ? 'party identity matches' : 'party identity needs confirmation'
       ];
@@ -952,7 +952,7 @@
         if (subtotal !== null && tax !== null) docTotal = subtotal + tax;
       }
       const docDate = normalizeMatchDate(pickFour(documentData,['invoiceDate','orderDate','purchaseOrderDate','quotationDate','documentDate','date','transactionDate']));
-      const fieldsPresent = !!partyName && !!docDate && !!docReference && docTotal !== null;
+      const fieldsPresent = !!partyName && !!docReference && docTotal !== null;
       const allCandidates = (result.records || []).map(record => {
         const partyMatches = !!partyName && normFour(record.partyName) === normFour(partyName) &&
           (!partyRole || !record.partyRole || record.partyRole === partyRole);
@@ -962,23 +962,23 @@
         const amountMatches = docTotal !== null && record.total !== null &&
           Math.abs(docTotal - Number(record.total)) <= 0.01;
         return {record,partyMatches,dateMatches,referenceMatches,amountMatches};
-      }).filter(item => item.partyMatches && item.dateMatches && item.referenceMatches && item.amountMatches);
+      }).filter(item => item.partyMatches && item.referenceMatches && item.amountMatches);
       const uniqueMatch = fieldsPresent && universalSearchComplete && allCandidates.length === 1 ? allCandidates[0] : null;
       const matchReason = !universalSearchComplete
         ? 'QuickBooks company search is incomplete; confirmation is withheld.'
         : !fieldsPresent
-          ? 'One or more required extracted fields are missing: party, document date, reference or total amount.'
+          ? 'One or more required extracted fields are missing: party, document reference or total amount.'
           : allCandidates.length > 1
-            ? 'Multiple QuickBooks records match all four fields; manual review is required.'
+            ? 'Multiple QuickBooks records match party, reference and amount; manual review is required.'
             : uniqueMatch
-              ? 'All four fields match one unique QuickBooks record.'
-              : 'No unique QuickBooks record matches all four fields.';
+              ? (uniqueMatch.dateMatches ? 'Party, reference and amount match one unique QuickBooks record; date also matches.' : 'Party, reference and amount match one unique QuickBooks record; date differs or is unavailable and is flagged for review.')
+              : 'No unique QuickBooks record matches party, reference and amount.';
       document.dispatchEvent(new CustomEvent('conficel:quickbooks-four-field-match', {detail:{
         matched:!!uniqueMatch, unique:allCandidates.length === 1,
         recordType:uniqueMatch?.record.quickbooksType || '',
         recordNumber:uniqueMatch?.record.documentNumber || '',
         recordId:uniqueMatch?.record.externalId || '',
-        partyMatches:!!uniqueMatch, dateMatches:!!uniqueMatch,
+        partyMatches:!!uniqueMatch, dateMatches:!!uniqueMatch?.dateMatches,
         referenceMatches:!!uniqueMatch, amountMatches:!!uniqueMatch,
         searchComplete:universalSearchComplete, candidateCount:allCandidates.length,
         documentType:docTypeFour, reason:matchReason
