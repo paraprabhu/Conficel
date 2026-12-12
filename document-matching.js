@@ -159,10 +159,17 @@
       if (!latestPurchaseOrder && quickBooksPoMatch) {
         const number = String(quickBooksPoMatch.poNumber || '—');
         const invoiceRef = normalize(first(latestInvoice, ['purchaseOrderNumber','poNumber','poReference','customerPO']));
-        const referenceConfirmed = quickBooksPoMatch.manuallySelected || (invoiceRef && invoiceRef === normalize(number));
-        const ok = !!quickBooksPoMatch.matched && !!referenceConfirmed;
+        // QuickBooks performs the authoritative four-part validation: PO reference,
+        // invoice total, vendor identity and line-item checks. Do not re-check the PO
+        // reference here: doing so incorrectly turns a validated QuickBooks match red
+        // when the matcher has confirmed the selected PO through its own checks.
+        const checksPassed = quickBooksPoMatch.referenceConfirmed === true &&
+          quickBooksPoMatch.amountMatches === true &&
+          quickBooksPoMatch.vendorMatches === true &&
+          quickBooksPoMatch.lineItemsMatch === true;
+        const ok = quickBooksPoMatch.matched === true && checksPassed;
         render(ok ? 'INVOICE MATCHED AGAINST PO ' + number : 'NO CONFIRMED PO MATCH',
-          ok, ok ? quickBooksPoMatch.reason : (quickBooksPoMatch.reason || 'The invoice PO reference could not be confirmed against the selected QuickBooks PO.'),
+          ok, ok ? 'PO reference, invoice amount, vendor and line-item validation all passed. ' + (quickBooksPoMatch.reason || '') : (quickBooksPoMatch.reason || 'One or more PO validation checks did not pass.'),
           number, 'invoice');
         return;
       }
