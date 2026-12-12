@@ -174,8 +174,81 @@
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
   });
   window.conficelSupabase = supabaseClient;
-  supabaseClient.auth.getSession().then(({data}) => updateSession(data.session));
-  supabaseClient.auth.onAuthStateChange((_event, session) => updateSession(session));
+  let deviceRegistrationPromise = null;
+  let deviceRegistrationUserId = '';
+  async function ensureTrialDeviceRegistered(session) {
+    if (!session?.user?.id || !session.access_token) return;
+    const userId = session.user.id;
+    if (deviceRegistrationUserId === userId && deviceRegistrationPromise) return deviceRegistrationPromise;
+    deviceRegistrationUserId = userId;
+    deviceRegistrationPromise = (async () => {
+      let deviceId = localStorage.getItem('conficel_trial_device_id');
+      if (!deviceId) {
+        deviceId = crypto.randomUUID();
+        localStorage.setItem('conficel_trial_device_id', deviceId);
+      }
+      const postRegistration = async turnstileToken => {
+        const response = await fetch('/api/register-device', {
+          method:'POST',
+          headers:{'content-type':'application/json',authorization:'Bearer '+session.access_token},
+          body:JSON.stringify({device_id:deviceId,turnstile_token:turnstileToken || ''})
+        });
+        const result = await response.json().catch(()=>({}));
+        return {response,result};
+      };
+      let {response,result} = await postRegistration('');
+      if (result.requires_turnstile) {
+        say('Securing this device…');
+        if (!window.turnstile) {
+          await new Promise((resolve,reject) => {
+            const existing = document.querySelector('script[data-conficel-turnstile]');
+            if (existing) {
+              existing.addEventListener('load',resolve,{once:true});
+              existing.addEventListener('error',reject,{once:true});
+              return;
+            }
+            const script = document.createElement('script');
+            script.dataset.conficelTurnstile = 'true';
+            script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+            script.async = true;
+            script.defer = true;
+            script.onload = resolve;
+            script.onerror = () => reject(new Error('Cloudflare device verification could not load. Please refresh and sign in again.'));
+            document.head.appendChild(script);
+          });
+        }
+        const target = document.createElement('div');
+        target.style.cssText = 'position:fixed;left:-10000px;top:-10000px;width:1px;height:1px;overflow:hidden';
+        document.body.appendChild(target);
+        const challengeToken = await new Promise((resolve,reject) => {
+          try {
+            const widgetId = window.turnstile.render(target, {
+              sitekey:'0x4AAAAAAGLxcC686YkM2pUS',
+              size:'invisible',
+              callback:resolve,
+              'error-callback':() => reject(new Error('Cloudflare device verification failed. Please try again.')),
+              'expired-callback':() => reject(new Error('Cloudflare device verification expired. Please sign in again.'))
+            });
+            window.turnstile.execute(widgetId);
+          } catch (error) { reject(error); }
+        });
+        target.remove();
+        ({response,result} = await postRegistration(challengeToken));
+      }
+      if (!response.ok || !result.allowed) throw new Error(result.message || 'This device could not be registered for the free trial.');
+      say('Device security check complete.', 'success');
+      return result;
+    })().catch(error => {
+      deviceRegistrationPromise = null;
+      deviceRegistrationUserId = '';
+      console.warn('[ConfiCel device registration]', error);
+      say('Signed in, but device security verification could not complete. Free trial extraction may be unavailable until you sign in again.', 'error');
+      throw error;
+    });
+    return deviceRegistrationPromise;
+  }
+  supabaseClient.auth.getSession().then(({data}) => { updateSession(data.session); if (data.session) ensureTrialDeviceRegistered(data.session).catch(() => {}); });
+  supabaseClient.auth.onAuthStateChange((event, session) => { updateSession(session); if (session && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) ensureTrialDeviceRegistered(session).catch(() => {}); });
   form.addEventListener('submit', async e => {
     e.preventDefault();
     submitBtn.disabled = true; say(mode === 'signup' ? 'Creating your account…' : 'Signing you in…');
@@ -212,6 +285,7 @@
         } else {
           say('Signed in successfully.', 'success');
           updateSession(data.session);
+          await ensureTrialDeviceRegistered(data.session);
         }
       }
     } catch (err) {
