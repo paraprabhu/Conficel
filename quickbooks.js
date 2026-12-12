@@ -939,62 +939,85 @@
       const extractedType = String(documentData._conficelDocumentType || documentData.documentType || documentData.documentSubtype || documentData.subtype || '').toLowerCase();
       const isUploadedPo = extractedType.includes('purchase order') || extractedType.includes('purchase-order') || extractedType === 'po';
       if (isUploadedPo) {
-        const norm = value => String(value ?? '').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');
+        const norm = value => String(value ?? '').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+        const pick = (obj, keys) => {
+          for (const key of keys) {
+            const value = obj?.[key];
+            if (value !== undefined && value !== null && String(value).trim() !== '') return value;
+          }
+          return null;
+        };
         const num = value => {
           if (value === undefined || value === null || String(value).trim() === '') return null;
           const parsed = Number(String(value).replace(/[^0-9.-]/g,''));
           return Number.isFinite(parsed) ? parsed : null;
         };
-        const quoteRef = String(documentData.quoteReference || documentData.quotationReference ||
-          documentData.quotationNumber || documentData.quoteNumber || documentData.relatedQuotationNumber ||
-          documentData.purchaseOrderNumber || documentData.poNumber || documentData.documentNumber || '').trim();
-        const buyer = String(documentData.buyerCustomer || documentData.customerName ||
-          documentData.buyer || documentData.customer || '').trim();
-        const poTotal = num(documentData.orderTotal ?? documentData.documentTotal ??
-          documentData.grandTotal ?? documentData.total ?? documentData.invoiceTotal);
-        const poLines = Array.isArray(documentData.lineItems) ? documentData.lineItems : [];
+        // Do not mistake the uploaded PO number for its source quotation number.
+        const quoteRef = String(pick(documentData, [
+          'quoteReference','quotationReference','referenceQuotation','customerQuotationReference',
+          'relatedQuotationNumber','quotationNumber','quoteNumber','quotationNo','quoteNo'
+        ]) || '').trim();
+        const buyer = String(pick(documentData, [
+          'buyerCustomer','buyerCustomerName','customerName','buyerName','buyer','customer',
+          'billToName','customerDisplayName'
+        ]) || '').trim();
+        let poTotal = num(pick(documentData, [
+          'orderTotal','totalAmount','grandTotal','totalDue','amountDue','documentTotal',
+          'total','invoiceTotal','taxInclusiveTotal'
+        ]));
+        if (poTotal === null) {
+          const subtotal = num(pick(documentData,['subtotal','subTotal','netAmount']));
+          const tax = num(pick(documentData,['taxDue','totalTax','taxAmount','salesTax']));
+          if (subtotal !== null && tax !== null) poTotal = subtotal + tax;
+        }
+        const poLines = Array.isArray(documentData.lineItems) ? documentData.lineItems :
+          Array.isArray(documentData.items) ? documentData.items :
+          Array.isArray(documentData.lines) ? documentData.lines : [];
         const estimates = (result.records || []).filter(record => record.entityType === 'quotation');
-        const quoteMatches = estimates.filter(record => {
-          const estimateNumber = norm(record.documentNumber);
-          const normalizedReference = norm(quoteRef);
-          const refOk = !!normalizedReference && (estimateNumber === normalizedReference ||
-            normalizedReference.split(' ').some(token => token.length > 2 && token === estimateNumber));
-          const partyOk = !!buyer && norm(record.partyName) === norm(buyer);
-          const totalOk = poTotal !== null && record.total !== null && Math.abs(poTotal - Number(record.total)) <= 0.02;
-          return refOk && partyOk && totalOk;
+        const candidates = estimates.filter(record => {
+          const partyOk = !!buyer && norm(record.partyName) === norm(buyer) &&
+            (!record.partyRole || record.partyRole === 'customer');
+          const totalOk = poTotal !== null && record.total !== null &&
+            Math.abs(poTotal - Number(record.total)) <= 0.02;
+          const refOk = !quoteRef || norm(record.documentNumber) === norm(quoteRef);
+          return partyOk && totalOk && refOk;
         });
         const compareEstimateLines = (sourceLines, targetLines) => {
           if (!sourceLines.length || !targetLines.length) return {ok:false, reason:'Complete line-item data is unavailable'};
+          if (sourceLines.length !== targetLines.length) return {ok:false, reason:'The number of line items differs'};
           let passed = 0;
           for (const line of sourceLines) {
-            const description = norm(line.description || line.itemName || line.product);
+            const description = norm(pick(line,['description','itemName','item_name','product','name']));
             const matches = targetLines.filter(other => {
-              const otherDescription = norm(other.description || other.item_name || other.itemName);
+              const otherDescription = norm(pick(other,['description','item_name','itemName','product','name']));
               return description && otherDescription && (description === otherDescription ||
                 description.includes(otherDescription) || otherDescription.includes(description));
             });
             if (matches.length !== 1) return {ok:false, reason:'Line descriptions are missing or ambiguous'};
             const other = matches[0];
-            const qty = num(line.quantity), otherQty = num(other.quantity);
-            const rate = num(line.unitRate ?? line.unitPrice), otherRate = num(other.unit_price ?? other.unitRate ?? other.unitPrice);
+            const qty = num(pick(line,['quantity','qty']));
+            const otherQty = num(pick(other,['quantity','qty']));
+            const rate = num(pick(line,['unitRate','unitPrice','unit_price','rate']));
+            const otherRate = num(pick(other,['unit_price','unitRate','unitPrice','rate']));
             if ([qty,otherQty,rate,otherRate].some(value => value === null) ||
                 Math.abs(qty-otherQty) > 0.0001 || Math.abs(rate-otherRate) > 0.01) {
               return {ok:false, reason:'Line quantities or unit prices differ'};
             }
             passed++;
           }
-          return {ok:passed === sourceLines.length && passed === targetLines.length,
-            reason:passed + ' line item(s) matched'};
+          return {ok:passed === sourceLines.length, reason:passed + ' line item(s) matched'};
         };
-        const selectedEstimate = quoteMatches.length === 1 ? quoteMatches[0] : null;
+        const selectedEstimate = candidates.length === 1 ? candidates[0] : null;
         const lineCheck = selectedEstimate
           ? compareEstimateLines(poLines, selectedEstimate.lines || [])
-          : {ok:false,reason:quoteMatches.length > 1 ? 'More than one exact Estimate candidate was found' : 'No unique Estimate matched quotation reference, buyer and total'};
+          : {ok:false,reason:candidates.length > 1
+            ? 'More than one Estimate matches buyer and total; an explicit quotation reference is needed'
+            : 'No Estimate matches the available buyer, total and quotation-reference details'};
         document.dispatchEvent(new CustomEvent('conficel:quickbooks-quotation-match', {detail:{
           matched:!!(selectedEstimate && lineCheck.ok),
           quotationNumber:selectedEstimate?.documentNumber || '',
           estimateId:selectedEstimate?.externalId || '',
-          referenceMatches:!!selectedEstimate,
+          referenceMatches:!!(selectedEstimate && (!quoteRef || norm(selectedEstimate.documentNumber) === norm(quoteRef))),
           buyerMatches:!!selectedEstimate,
           amountMatches:!!selectedEstimate,
           lineItemsMatch:lineCheck.ok,
