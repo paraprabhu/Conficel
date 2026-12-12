@@ -11,14 +11,14 @@ const clean=v=>String(v??"").trim();
 const norm=v=>clean(v).toLowerCase().replace(/&/g," and ").replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
 const amount=v=>{const n=Number(String(v??"").replace(/[^0-9.-]/g,""));return Number.isFinite(n)&&n>=0?n:null;};
 function dateOnly(v){const s=clean(v);if(!s)return null;let m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return s.slice(0,10);m=s.match(/^(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})$/);if(m){const months={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};const mo=months[m[2].slice(0,3).toLowerCase()];if(mo)return m[3]+"-"+String(mo).padStart(2,"0")+"-"+String(Number(m[1])).padStart(2,"0");}return null;}
-async function qbo(url,token,init={}){const r=await fetch(url,{...init,headers:{authorization:"Bearer "+token,accept:"application/json","content-type":"application/json",...(init.headers||{})}});const raw=await r.text();let p=null;try{p=raw?JSON.parse(raw):null;}catch{}return {r,p,raw};}
+async function qbo(url,token,init={}){const r=await fetch(url,{...init,headers:{authorization:"Bearer "+token,accept:"application/json","content-type":"application/json",...(init.headers||{})}});console.log("[QB_ESTIMATE] Intuit request",new URL(url).pathname,r.status);const raw=await r.text();let p=null;try{p=raw?JSON.parse(raw):null;}catch{}return {r,p,raw};}
 async function requestId(value){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))).slice(0,16)).map(b=>b.toString(16).padStart(2,"0")).join("");}
 export async function onRequestPost({request,env}){
  try {
  if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY||!env.SUPABASE_SERVICE_ROLE_KEY||!env.INTUIT_TOKEN_ENCRYPTION_KEY)return json({error:"QuickBooks Estimate creation is not configured."},503);
  const bearer=(request.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];if(!bearer)return json({error:"Sign in required."},401);
  const base=env.SUPABASE_URL.replace(/\/$/,"");
- const auth=await fetch(base+"/auth/v1/user",{headers:{apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+bearer}});
+ const auth=await fetch(base+"/auth/v1/user",{headers:{apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+bearer}});console.log("[QB_ESTIMATE] Supabase user validation",auth.status);
  if(!auth.ok)return json({error:"Your ConfiCel session is invalid or expired."},401);
  const user=await auth.json();if(!user?.id)return json({error:"Could not identify the signed-in user."},401);
  let body={};try{body=await request.json();}catch{}
@@ -29,7 +29,7 @@ export async function onRequestPost({request,env}){
  if(!realm||!number||number.length>21||!customerName||!lines.length||lines.length>100)return json({error:"Company, quotation number, buyer/customer and line items are required."},400);
  if(!/^[a-zA-Z0-9._-]+$/.test(number))return json({error:"Quotation number contains unsupported characters."},400);
  const connectionUrl=base+"/rest/v1/quickbooks_connections?select=realm_id,environment,access_token_encrypted,access_token_expires_at&user_id=eq."+encodeURIComponent(user.id)+"&realm_id=eq."+encodeURIComponent(realm)+"&limit=1";
- const lookup=await fetch(connectionUrl,{headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:"Bearer "+env.SUPABASE_SERVICE_ROLE_KEY}});
+ const lookup=await fetch(connectionUrl,{headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:"Bearer "+env.SUPABASE_SERVICE_ROLE_KEY}});console.log("[QB_ESTIMATE] Supabase QuickBooks connection lookup",lookup.status);
  if(!lookup.ok)return json({error:"Could not read the saved QuickBooks connection."},503);
  const rows=await lookup.json();if(!Array.isArray(rows)||rows.length!==1)return json({error:"This QuickBooks company is not connected to your ConfiCel account."},404);
  const connection=rows[0];if(connection.environment!=="development")return json({error:"Estimate creation is restricted to QuickBooks Sandbox during testing."},409);
