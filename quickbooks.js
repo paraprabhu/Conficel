@@ -1071,7 +1071,7 @@
       panel.append(title);
       const categories = document.createElement('p');
       categories.textContent = Object.entries(result.categories || {}).map(([name,value]) =>
-        name + ': ' + value.count + (value.complete ? '' : ' (incomplete)')
+        name + ': ' + value.count + (value.unsupported ? ' (not available via QBO API)' : (value.complete ? '' : ' (incomplete)'))
       ).join(' · ');
       categories.style.cssText = 'font-size:11px;line-height:1.6;color:#475569;margin:0 0 8px;';
       panel.append(categories);
