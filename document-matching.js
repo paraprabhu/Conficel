@@ -165,29 +165,39 @@
   function refresh() {
     if (latestInvoice || latestPurchaseOrder || latestOtherDocument) {
       const result = quickBooksUniversalMatch;
-      if (!result) {
-        render('CHECKING QUICKBOOKS MATCH', false, 'Waiting for the full company-wide search to verify party, document date, reference and total amount.', '', '');
+      // Invoice-to-PO suggestion validation is authoritative for this workflow:
+      // once it reports a unique three-field match, do not let a different
+      // company-wide record candidate override the invoice's selected PO.
+      if (latestInvoice && quickBooksPoMatch?.matched === true &&
+          quickBooksPoMatch.searchComplete === true &&
+          quickBooksPoMatch.referenceConfirmed === true &&
+          quickBooksPoMatch.amountMatches === true &&
+          quickBooksPoMatch.vendorMatches === true) {
+        // Continue to the invoice-specific confirmation below.
+      } else if (!result) {
+        render('CHECKING QUICKBOOKS MATCH', false, 'Waiting for the full company-wide search to verify party identity, document reference and total amount. Date is informational.', '', '');
+        return;
+      } else {
+        const expectedType = latestInvoice ? 'PurchaseOrder' : latestPurchaseOrder ? 'Estimate' : '';
+        const actualType = normalize(result.recordType).replace(/ /g, '');
+        const expected = normalize(expectedType).replace(/ /g, '');
+        const fieldsPassed = result.matched === true && result.searchComplete === true &&
+          result.partyMatches === true && result.referenceMatches === true &&
+          result.amountMatches === true;
+        const ok = fieldsPassed && (!expectedType || actualType === expected);
+        const reference = result.recordNumber || '';
+        const actionType = ok && latestInvoice && actualType === 'purchaseorder' ? 'invoice' : '';
+        const title = ok
+          ? (latestInvoice ? 'MATCH CONFIRMED · INVOICE AGAINST PO ' + reference
+            : latestPurchaseOrder ? 'MATCH CONFIRMED · PURCHASE ORDER AGAINST ESTIMATE ' + reference
+            : 'MATCH CONFIRMED · ' + String(result.recordType || 'RECORD').toUpperCase() + ' ' + reference)
+          : 'QUICKBOOKS MATCH REVIEW';
+        render(title, ok, ok
+          ? 'Party, document reference and total amount match uniquely against QuickBooks ' + result.recordType + ' #' + reference + '. Date: ' + (result.dateMatches ? 'also matches.' : 'differs or is unavailable; review advised.')
+          : (result.reason || 'The record needs manual review; no transfer is enabled.'),
+          reference, actionType);
         return;
       }
-      const expectedType = latestInvoice ? 'PurchaseOrder' : latestPurchaseOrder ? 'Estimate' : '';
-      const actualType = normalize(result.recordType).replace(/ /g, '');
-      const expected = normalize(expectedType).replace(/ /g, '');
-      const fieldsPassed = result.matched === true && result.searchComplete === true &&
-        result.partyMatches === true && result.referenceMatches === true &&
-        result.amountMatches === true;
-      const ok = fieldsPassed && (!expectedType || actualType === expected);
-      const reference = result.recordNumber || '';
-      const actionType = ok && latestInvoice && actualType === 'purchaseorder' ? 'invoice' : '';
-      const title = ok
-        ? (latestInvoice ? 'MATCH CONFIRMED · INVOICE AGAINST PO ' + reference
-          : latestPurchaseOrder ? 'MATCH CONFIRMED · PURCHASE ORDER AGAINST ESTIMATE ' + reference
-          : 'MATCH CONFIRMED · ' + String(result.recordType || 'RECORD').toUpperCase() + ' ' + reference)
-        : 'QUICKBOOKS MATCH REVIEW';
-      render(title, ok, ok
-        ? 'Party, document reference and total amount match uniquely against QuickBooks ' + result.recordType + ' #' + reference + '. Date: ' + (result.dateMatches ? 'also matches.' : 'differs or is unavailable; review advised.')
-        : (result.reason || 'The record needs manual review; no transfer is enabled.'),
-        reference, actionType);
-      return;
     }
     if (latestInvoice) {
       if (!latestPurchaseOrder && quickBooksPoMatch) {
