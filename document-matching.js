@@ -154,8 +154,8 @@
   function universalMatchIsAuthoritative(expectedType, expectedNumber) {
     const result = quickBooksUniversalMatch;
     if (!result || result.matched !== true || result.searchComplete !== true ||
-        result.partyMatches !== true || result.dateMatches !== true ||
-        result.referenceMatches !== true || result.amountMatches !== true) return false;
+        result.partyMatches !== true || result.referenceMatches !== true ||
+        result.amountMatches !== true) return false;
     const actualType = normalize(result.recordType).replace(/ /g, '');
     const wantedType = normalize(expectedType).replace(/ /g, '');
     if (actualType !== wantedType) return false;
@@ -173,8 +173,8 @@
       const actualType = normalize(result.recordType).replace(/ /g, '');
       const expected = normalize(expectedType).replace(/ /g, '');
       const fieldsPassed = result.matched === true && result.searchComplete === true &&
-        result.partyMatches === true && result.dateMatches === true &&
-        result.referenceMatches === true && result.amountMatches === true;
+        result.partyMatches === true && result.referenceMatches === true &&
+        result.amountMatches === true;
       const ok = fieldsPassed && (!expectedType || actualType === expected);
       const reference = result.recordNumber || '';
       const actionType = ok && latestInvoice && actualType === 'purchaseorder' ? 'invoice' : '';
@@ -184,7 +184,7 @@
           : 'MATCH CONFIRMED · ' + String(result.recordType || 'RECORD').toUpperCase() + ' ' + reference)
         : 'QUICKBOOKS MATCH REVIEW';
       render(title, ok, ok
-        ? 'All four fields match uniquely against QuickBooks ' + result.recordType + ' #' + reference + '.'
+        ? 'Party, document reference and total amount match uniquely against QuickBooks ' + result.recordType + ' #' + reference + '. Date: ' + (result.dateMatches ? 'also matches.' : 'differs or is unavailable; review advised.')
         : (result.reason || 'The record needs manual review; no transfer is enabled.'),
         reference, actionType);
       return;
@@ -200,12 +200,11 @@
         const checksPassed = quickBooksPoMatch.referenceConfirmed === true &&
           quickBooksPoMatch.amountMatches === true &&
           quickBooksPoMatch.vendorMatches === true &&
-          quickBooksPoMatch.dateMatches === true &&
           quickBooksPoMatch.searchComplete === true;
         const ok = quickBooksPoMatch.matched === true && checksPassed &&
           universalMatchIsAuthoritative('PurchaseOrder', number);
         render(ok ? 'MATCH CONFIRMED · INVOICE AGAINST PO ' + number : 'MATCH REVIEW REQUIRED',
-          ok, ok ? 'Company-wide QuickBooks candidate and four checks agree: party identity, document date, reference and total amount passed. ' + (quickBooksPoMatch.reason || '') : (quickBooksPoMatch.reason || 'The QuickBooks candidate needs review; no accounting transfer is enabled.'),
+          ok, ok ? 'Company-wide QuickBooks candidate matches party identity, document reference and total amount. Date: ' + (quickBooksPoMatch.dateMatches ? 'also matches. ' : 'differs or is unavailable; review advised. ') + (quickBooksPoMatch.reason || '') : (quickBooksPoMatch.reason || 'The QuickBooks candidate needs review; no accounting transfer is enabled.'),
           number, 'invoice');
         return;
       }
