@@ -42,14 +42,28 @@ export async function onRequestPost({request,env}){
  if(!duplicate.r.ok||duplicate.p?.Fault)return json({error:"Could not complete duplicate Estimate check. Nothing was created."},502);
  const existing=duplicate.p?.QueryResponse?.Estimate||[];if(existing.length)return json({error:"An Estimate with this quotation number already exists in QuickBooks. Creation blocked.",duplicate_id:String(existing[0].Id||"")},409);
 
- // Resolve the customer: reuse a unique match, create it when absent, and stop on ambiguity.
- const customers=await query("SELECT * FROM Customer WHERE Active = true MAXRESULTS 1000");
+ // Resolve the customer across active and inactive QuickBooks customer records.
+ // QuickBooks DisplayName uniqueness also means we must not blindly create a new name.
+ const customers=await query("SELECT * FROM Customer MAXRESULTS 1000");
  if(!customers.r.ok||customers.p?.Fault)return json({error:"Could not verify the buyer/customer in QuickBooks."},502);
  const customerRows=customers.p?.QueryResponse?.Customer||[];
  const matchedCustomers=customerRows.filter(c=>norm(c.DisplayName)===norm(customerName)||norm(c.CompanyName)===norm(customerName));
- if(matchedCustomers.length>1)return json({error:"More than one QuickBooks customer matches this buyer. Select the correct customer before saving.",customer_candidates:matchedCustomers.slice(0,10).map(c=>({id:String(c.Id),name:c.DisplayName||c.CompanyName||""}))},409);
+ if(matchedCustomers.length>1)return json({error:"More than one QuickBooks customer matches this buyer. Resolve the duplicate customer records in QuickBooks before saving.",customer_candidates:matchedCustomers.slice(0,10).map(c=>({id:String(c.Id),name:c.DisplayName||c.CompanyName||"",active:c.Active===true}))},409);
  let customer=matchedCustomers[0]||null,customerCreated=false;
+ if(customer&&!customer.Active){
+  const reactivated=await qbo(root+"/customer?operation=update",token,{method:"POST",body:JSON.stringify({Id:String(customer.Id),SyncToken:String(customer.SyncToken),sparse:true,Active:true})});
+  customer=reactivated.p?.Customer||customer;
+  if(!reactivated.r.ok||customer.Active!==true)return json({error:"The matching QuickBooks customer exists but is inactive, and QuickBooks could not reactivate it. Activate that customer in QuickBooks, then retry.",intuit_http_status:reactivated.r.status,intuit_code:reactivated.p?.Fault?.Error?.[0]?.code||null,intuit_message:reactivated.p?.Fault?.Error?.[0]?.Message||null,intuit_detail:reactivated.p?.Fault?.Error?.[0]?.Detail||null,customer_id:String(customer.Id)},422);
+ }
  if(!customer){
+  const [vendors,employees]=await Promise.all([
+   query("SELECT * FROM Vendor MAXRESULTS 1000"),
+   query("SELECT * FROM Employee MAXRESULTS 1000")
+  ]);
+  if(!vendors.r.ok||vendors.p?.Fault||!employees.r.ok||employees.p?.Fault)return json({error:"Could not safely check QuickBooks name conflicts before creating the customer. Nothing was created."},502);
+  const vendorMatches=(vendors.p?.QueryResponse?.Vendor||[]).filter(v=>norm(v.DisplayName)===norm(customerName)||norm(v.CompanyName)===norm(customerName));
+  const employeeMatches=(employees.p?.QueryResponse?.Employee||[]).filter(e=>norm(e.DisplayName)===norm(customerName)||norm(e.GivenName+" "+e.FamilyName)===norm(customerName));
+  if(vendorMatches.length||employeeMatches.length)return json({error:"QuickBooks already uses this name for a "+(vendorMatches.length?"Vendor":"Employee")+". QuickBooks does not allow ConfiCel to create a duplicate customer name. Select/rename the existing record in QuickBooks before retrying.",name_conflict_type:vendorMatches.length?"Vendor":"Employee",name_conflict_id:String((vendorMatches[0]||employeeMatches[0]).Id)},409);
   const createdCustomer=await qbo(root+"/customer?requestid="+await requestId(user.id+"|"+realm+"|Customer|"+norm(customerName)),token,{method:"POST",body:JSON.stringify({DisplayName:customerName.slice(0,100),CompanyName:customerName.slice(0,100),Notes:"Created by ConfiCel while preparing quotation "+number+"."})});
   customer=createdCustomer.p?.Customer;
   if(!createdCustomer.r.ok||!customer){const fault=createdCustomer.p?.Fault?.Error?.[0];console.error("[QB_ESTIMATE] Customer creation rejected by Intuit",{http_status:createdCustomer.r.status,intuit_code:fault?.code||null,intuit_message:fault?.Message||null,intuit_detail:fault?.Detail||null});return json({error:"QuickBooks rejected customer creation. No Estimate was created.",intuit_http_status:createdCustomer.r.status,intuit_code:fault?.code||null,intuit_message:fault?.Message||null,intuit_detail:fault?.Detail||null},422);}
