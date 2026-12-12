@@ -921,16 +921,21 @@
           ? 'supplier'
           : docTypeFour.includes('quotation') || docTypeFour.includes('estimate')
             ? 'customer'
-            : String(pickFour(documentData,['partyRole','supplierOrCustomerRole','entityRole']) || '').toLowerCase();
+            : String(pickFour(documentData,['partyRole','supplierOrCustomerRole','entityRole']) ||
+              (pickFour(documentData,['supplier','supplierName','vendor','vendorName']) ? 'supplier' :
+                pickFour(documentData,['buyerCustomer','buyerCustomerName','customerName','buyerName','customer']) ? 'customer' : '')).toLowerCase();
       const partyName = String(pickFour(documentData, partyRole === 'customer'
         ? ['buyerCustomer','buyerCustomerName','customerName','buyerName','buyer','customer','billToName','customerDisplayName']
         : partyRole === 'supplier'
           ? ['supplier','supplierName','vendor','vendorName','sellerName','partyName']
           : ['partyName','supplier','supplierName','vendor','vendorName','buyerCustomer','buyerCustomerName','customerName','buyerName','customer']) || '').trim();
-      let docTotal = amountValue(pickFour(documentData,['grandTotal','documentTotal','orderTotal','invoiceTotal','quotationTotal','quotedTotal','totalAmount','totalDue','amountDue','taxInclusiveTotal','total']));
+      const totalSource = pickFour(documentData,['grandTotal','documentTotal','orderTotal','invoiceTotal','quotationTotal','quotedTotal','totalAmount','totalDue','amountDue','taxInclusiveTotal','total']);
+      let docTotal = totalSource === '' ? null : amountValue(totalSource);
       if (docTotal === null) {
-        const subtotal = amountValue(pickFour(documentData,['subtotal','subTotal','netAmount']));
-        const tax = amountValue(pickFour(documentData,['taxDue','totalTax','taxAmount','salesTax']));
+        const subtotalSource = pickFour(documentData,['subtotal','subTotal','netAmount']);
+        const taxSource = pickFour(documentData,['taxDue','totalTax','taxAmount','salesTax']);
+        const subtotal = subtotalSource === '' ? null : amountValue(subtotalSource);
+        const tax = taxSource === '' ? null : amountValue(taxSource);
         if (subtotal !== null && tax !== null) docTotal = subtotal + tax;
       }
       const docDate = normalizeMatchDate(pickFour(documentData,['invoiceDate','orderDate','purchaseOrderDate','quotationDate','documentDate','date','transactionDate']));
