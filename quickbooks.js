@@ -549,7 +549,8 @@
       : null;
     const invoicePoNumber = String(relatedInvoiceReference?.value || invoice.purchaseOrderNumber ||
       invoice.poNumber || invoice.poReference || invoice.customerPO || invoice.relatedPurchaseOrderNumber ||
-      invoice.relatedPoNumber || invoice.purchaseOrderRef || '').trim();
+      invoice.relatedPoNumber || invoice.purchaseOrderRef || invoice.invoiceNumber ||
+      invoice.documentNumber || invoice.docNumber || '').trim();
     const exactReferencePos = invoicePoNumber ? purchaseOrderRecords.filter(po =>
       referenceNumberMatches(invoicePoNumber, po.doc_number || po.id)) : [];
     const relevant = record => {
@@ -641,13 +642,13 @@
         else {
           const warning = document.createElement('p');
           warning.style.cssText = 'font-size:11px;color:#b45309;margin:8px 0;';
-          warning.textContent = 'PO, date, amount and party identity match, but QuickBooks did not provide a vendor ID for the draft Bill. Refresh suppliers before transfer.';
+          warning.textContent = 'Party, document reference and total amount match, but QuickBooks did not provide a vendor ID for the draft Bill. Refresh suppliers before transfer. Date is informational.';
           matchPanel.append(warning);
         }
       } else {
         const warning = document.createElement('p');
         warning.style.cssText = 'font-size:11px;color:#b45309;margin:8px 0;';
-        warning.textContent = 'Match requires all four fields to match and the company-wide QuickBooks search to complete. ' + checks.join('; ') + '.';
+        warning.textContent = 'Match requires party identity, document reference and total amount to match uniquely, and the company-wide QuickBooks search to complete. Date is informational. ' + checks.join('; ') + '.';
         matchPanel.append(warning);
       }
     };
