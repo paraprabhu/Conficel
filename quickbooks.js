@@ -950,9 +950,13 @@
     lastAutoSyncAt = Date.now();
     autoLoadPromise = (async () => {
       setStatus('QuickBooks connected. Automatically syncing suppliers, purchase orders and bills…');
-      const vendorsOk = await loadVendors(realmId);
-      const posOk = await loadAccountingRecords(realmId, 'purchase-orders', 'purchase_orders', purchaseOrdersButton, purchaseOrdersPanel);
-      const billsOk = await loadAccountingRecords(realmId, 'bills', 'bills', billsButton, billsPanel);
+      // Load the three matching datasets concurrently so upload-time PO validation
+      // waits for the slowest required dataset, not the sum of three serial requests.
+      const [vendorsOk, posOk, billsOk] = await Promise.all([
+        loadVendors(realmId),
+        loadAccountingRecords(realmId, 'purchase-orders', 'purchase_orders', purchaseOrdersButton, purchaseOrdersPanel),
+        loadAccountingRecords(realmId, 'bills', 'bills', billsButton, billsPanel)
+      ]);
       if (vendorsOk && posOk && billsOk) {
         setStatus('QuickBooks sync complete · ' + vendorRecords.length + ' suppliers · ' + purchaseOrderRecords.length + ' purchase orders · ' + billRecords.length + ' bills. Automatically refreshed every 15 minutes while this workspace is active.');
         if (latestInvoice) renderInvoiceMatches(latestInvoice);
@@ -1033,7 +1037,8 @@
     // Extraction runs independently; once fields are ready, the existing matcher uses
     // the refreshed supplier, PO and bill records. No accounting entry is created here.
     if (activeRealmId) {
-      autoLoadQuickBooksRecords(activeRealmId, true);
+      // Use the fresh in-memory snapshot when available; only sync when stale.
+      autoLoadQuickBooksRecords(activeRealmId);
     } else {
       refreshStatus();
     }
