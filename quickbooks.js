@@ -936,7 +936,7 @@
 
       // Match uploaded Purchase Orders against QuickBooks Estimates (quotations).
       // This uses the company-wide search results rather than the smaller PO cache.
-      const extractedType = String(documentData.documentType || documentData.documentSubtype || documentData.subtype || '').toLowerCase();
+      const extractedType = String(documentData._conficelDocumentType || documentData.documentType || documentData.documentSubtype || documentData.subtype || '').toLowerCase();
       const isUploadedPo = extractedType.includes('purchase order') || extractedType.includes('purchase-order') || extractedType === 'po';
       if (isUploadedPo) {
         const norm = value => String(value ?? '').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');
@@ -1184,8 +1184,8 @@
   });
 
   document.addEventListener('conficel:document-extracted', event => {
-    latestExtractedDocument = event.detail?.document || null;
     const type = String(event.detail?.documentType || '').toLowerCase();
+    latestExtractedDocument = event.detail?.document ? {...event.detail.document, _conficelDocumentType:type} : null;
     if (!latestExtractedDocument || type.includes('cheque')) return;
     if (type.includes('invoice') || type.includes('tax-invoice')) latestInvoice = latestExtractedDocument;
     if (activeRealmId) {
