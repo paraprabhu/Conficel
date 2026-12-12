@@ -623,6 +623,7 @@
         dateMatches,
         vendorMatches,
         lineItemsMatch:true,
+        searchComplete:universalSearchComplete,
         manuallySelected:false,
         reason:checks.join(' · ')
       }}));
