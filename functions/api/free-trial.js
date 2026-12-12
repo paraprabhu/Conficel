@@ -107,6 +107,34 @@ export async function onRequestPost({request, env}) {
     return json({error:'Could not verify your paid token balance. Please try again.'},503);
   }
 
+  // Register this verified device before the free-token RPC checks free_trial_devices.
+  // Paid-token consumption above remains first, and the database keeps its cross-account device protection.
+  const registrationResponse = await fetch(base + '/rest/v1/rpc/register_conficel_trial_device', {
+    method:'POST',
+    headers:{
+      apikey:env.SUPABASE_SERVICE_ROLE_KEY,
+      authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,
+      'content-type':'application/json'
+    },
+    body:JSON.stringify({
+      p_user_id:user.id,
+      p_device_hash:deviceHash,
+      p_ip_hash:ipHash
+    })
+  });
+  const registrationResult = await registrationResponse.json().catch(()=>null);
+  if (!registrationResponse.ok || !registrationResult?.allowed) {
+    await fetch(base + '/rest/v1/extraction_permits?jti=eq.'+jti,{
+      method:'DELETE',
+      headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY}
+    });
+    const reason = registrationResult?.reason || 'device_registration_failed';
+    const message = reason === 'device_already_used'
+      ? 'The free trial has already been activated on this device. Sign in with the original account or choose a paid plan.'
+      : 'Could not register this device for the free allowance. Please try again.';
+    return json({allowed:false,reason,message}, reason === 'device_already_used' ? 403 : 503);
+  }
+
   const rpcResponse = await fetch(base + '/rest/v1/rpc/consume_conficel_free_tokens', {
     method:'POST',
     headers:{
