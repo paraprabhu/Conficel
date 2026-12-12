@@ -588,11 +588,11 @@
     doc.grandTotal = total;
     doc.grandTotalSource = source;
     doc.grandTotalLabel = sourceLabel || (source === 'calculated' ? 'Calculated Grand Total' : 'Grand Total');
-    doc.documentTotal = present(doc.documentTotal) ? doc.documentTotal : total;
+    if (source === 'extracted' || !present(doc.documentTotal)) doc.documentTotal = total;
     const type = String(doc.documentType || '').toLowerCase();
-    if (/purchase\s*order/.test(type) && !present(doc.orderTotal)) doc.orderTotal = total;
-    else if (/quotation|estimate|quote/.test(type) && !present(doc.quotationTotal)) doc.quotationTotal = total;
-    else if (/invoice|tax invoice/.test(type) && !present(doc.invoiceTotal)) doc.invoiceTotal = total;
+    if (/purchase\s*order/.test(type) && (source === 'extracted' || !present(doc.orderTotal))) doc.orderTotal = total;
+    else if (/quotation|estimate|quote/.test(type) && (source === 'extracted' || !present(doc.quotationTotal))) doc.quotationTotal = total;
+    else if (/invoice|tax invoice/.test(type) && (source === 'extracted' || !present(doc.invoiceTotal))) doc.invoiceTotal = total;
     return doc;
   }
 
