@@ -111,8 +111,8 @@ async function verifyAndConsumePermit(request, env, input) {
 
   // Admin permits are HMAC-signed, short-lived and bound to the verified admin user and exact file.
   // They intentionally skip customer permit-table consumption and all device/IP trial checks.
-  if (payload.admin === true && payload.userEmail === "noreply@conficel.com" &&
-      (user.email || "").trim().toLowerCase() === "noreply@conficel.com") {
+  if (payload.admin === true && payload.userEmail === "info@conficel.com" &&
+      (user.email || "").trim().toLowerCase() === "info@conficel.com") {
     return { userId: user.id, admin: true };
   }
 
