@@ -1053,21 +1053,52 @@
       ).join(' · ');
       categories.style.cssText = 'font-size:11px;line-height:1.6;color:#475569;margin:0 0 8px;';
       panel.append(categories);
-      const reference = String(documentData.quoteReference || documentData.quotationNumber ||
-        documentData.purchaseOrderNumber || documentData.poNumber || documentData.invoiceNumber ||
-        documentData.documentNumber || '').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
-      const total = amountValue(documentData.documentTotal ?? documentData.orderTotal ??
-        documentData.invoiceTotal ?? documentData.grandTotal ?? documentData.total);
+      const poBuyer = isUploadedPo ? String(
+        documentData.buyerCustomer || documentData.buyerCustomerName || documentData.customerName ||
+        documentData.buyerName || documentData.buyer || documentData.customer ||
+        documentData.billToName || documentData.customerDisplayName || ''
+      ).trim() : '';
+      const poQuoteReference = isUploadedPo ? String(
+        documentData.quoteReference || documentData.quotationReference ||
+        documentData.referenceQuotation || documentData.customerQuotationReference ||
+        documentData.relatedQuotationNumber || documentData.quotationNumber ||
+        documentData.quoteNumber || documentData.quotationNo || documentData.quoteNo || ''
+      ).trim().toLowerCase().replace(/[^a-z0-9]+/g,'') : '';
+      const reference = String(isUploadedPo
+        ? poQuoteReference
+        : (documentData.quoteReference || documentData.quotationNumber ||
+          documentData.purchaseOrderNumber || documentData.poNumber || documentData.invoiceNumber ||
+          documentData.documentNumber || '')).trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
+      const total = isUploadedPo
+        ? amountValue(documentData.orderTotal ?? documentData.totalAmount ?? documentData.grandTotal ??
+          documentData.totalDue ?? documentData.amountDue ?? documentData.documentTotal ??
+          documentData.total ?? documentData.invoiceTotal ?? documentData.taxInclusiveTotal ??
+          ((amountValue(documentData.subtotal ?? documentData.subTotal ?? documentData.netAmount) ?? 0) +
+           (amountValue(documentData.taxDue ?? documentData.totalTax ?? documentData.taxAmount ?? documentData.salesTax) ?? 0)))
+        : amountValue(documentData.documentTotal ?? documentData.orderTotal ??
+          documentData.invoiceTotal ?? documentData.grandTotal ?? documentData.total);
+      const normCandidateParty = value => String(value ?? '').toLowerCase()
+        .replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');
       const candidates = (result.records || []).map(record => {
         const number = String(record.documentNumber || '').toLowerCase().replace(/[^a-z0-9]+/g,'');
         const exactReference = !!reference && number === reference;
         const amountClose = total !== null && record.total !== null && Math.abs(total - Number(record.total)) <= 0.02;
-        return {...record, exactReference, amountClose};
-      }).filter(record => record.exactReference || record.amountClose).slice(0,12);
+        const buyerMatches = !!poBuyer && normCandidateParty(record.partyName) === normCandidateParty(poBuyer);
+        return {...record, exactReference, amountClose, buyerMatches};
+      }).filter(record => isUploadedPo
+        ? record.entityType === 'quotation' && record.buyerMatches && record.amountClose &&
+          (!reference || record.exactReference)
+        : (record.exactReference || record.amountClose)
+      ).slice(0,12);
       const note = document.createElement('p');
       note.textContent = candidates.length
-        ? 'Potential accounting candidates (' + candidates.length + '). These are suggestions only; validate party roles and line items before confirming a match.'
-        : 'No exact document-number or total candidates were identified in the returned records. This is not a confirmed no-match if any categories failed or were incomplete.';
+        ? (isUploadedPo
+          ? 'Relevant quotation candidates (' + candidates.length + '): buyer and total match. Line items must also match before confirmation.'
+          : 'Potential accounting candidates (' + candidates.length + '). These are suggestions only; validate party roles and line items before confirming a match.')
+        : (isUploadedPo
+          ? 'No quotation currently matches this Purchase Order by buyer and total' +
+            (reference ? ' and quotation reference.' : '. Add the source quotation reference if available. Matching document numbers alone are not sufficient.')
+          : 'No exact document-number or total candidates were identified in the returned records. This is not a confirmed no-match if any categories failed or were incomplete.');
       note.style.cssText = 'font-size:11px;color:#475569;margin:0 0 7px;';
       panel.append(note);
       candidates.forEach(record => {
