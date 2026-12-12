@@ -54,7 +54,7 @@ export async function onRequestPost({request, env}) {
     return json({allowed:true,admin:true,tokens_remaining:null,tokens_consumed:0,permit});
   }
   if (pageCount > 20) return json({error:'Customer uploads are limited to 20 pages per document. Admin accounts may upload up to 500 pages.'},400);
-    // Device registration and Cloudflare verification happen once after sign-in.
+  // Device registration and Cloudflare verification happen once after sign-in.
   if (!/^[a-f0-9-]{32,64}$/i.test(deviceId)) return json({error:'Device identifier is missing. Refresh and try again.'},400);
 
   // Cloudflare supplies CF-Connecting-IP at the edge. Only its hash is stored.
