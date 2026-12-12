@@ -400,7 +400,10 @@
     action.type = 'button';
     action.className = 'button button-primary';
     action.textContent = 'Create Bill in QuickBooks Sandbox';
-    action.style.cssText = 'margin-top:10px;width:100%;';
+    action.hidden = true;
+    action.setAttribute('aria-hidden','true');
+    action.tabIndex = -1;
+    action.style.display = 'none';
     action.addEventListener('click', async () => {
       if (!window.confirm('Create an OPEN BILL in the connected QuickBooks SANDBOX for invoice ' + (invoice.invoiceNumber || '') + '? No payment will be made.')) return;
       action.disabled = true;
