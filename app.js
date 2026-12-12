@@ -1,6 +1,5 @@
 (() => {
   const fileInput = document.getElementById('file-input');
-  const browseFilesButton = document.getElementById('browse-files-button');
   const dropZone = document.getElementById('drop-zone');
   const selectedFile = document.getElementById('selected-file');
   const selectedName = document.getElementById('selected-file-name');
@@ -155,17 +154,7 @@
     document.dispatchEvent(new CustomEvent('conficel:document-cleared'));
     document.dispatchEvent(new CustomEvent('conficel:document-selected', {detail:{fileName:candidate.name, documentType:selectedDocumentType, mode:currentMode}}));
   }
-  // Open the hidden native picker only from the explicit Browse button.
-  browseFilesButton?.addEventListener('click', event => {
-    event.preventDefault();
-    fileInput.click();
-  });
-  // Use the native change event as the single source of truth for file selection.
-  fileInput.addEventListener('change', event => {
-    const candidate = event.target?.files?.[0] || fileInput.files?.[0];
-    if (candidate) showFile(candidate);
-    fileInput.value = '';
-  });
+  fileInput.addEventListener('change', event => showFile(event.target.files[0]));
   removeButton.addEventListener('click', () => {
     resetProgress();
     clearOriginalPreviewUrl();
