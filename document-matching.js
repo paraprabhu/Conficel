@@ -151,6 +151,17 @@
     host.append(card);
   }
 
+  function universalMatchIsAuthoritative(expectedType, expectedNumber) {
+    const result = quickBooksUniversalMatch;
+    if (!result || result.matched !== true || result.searchComplete !== true ||
+        result.partyMatches !== true || result.dateMatches !== true ||
+        result.referenceMatches !== true || result.amountMatches !== true) return false;
+    const actualType = normalize(result.recordType).replace(/ /g, '');
+    const wantedType = normalize(expectedType).replace(/ /g, '');
+    if (actualType !== wantedType) return false;
+    return !expectedNumber || normalize(result.recordNumber) === normalize(expectedNumber);
+  }
+
   function refresh() {
     if (latestOtherDocument) {
       const result = quickBooksUniversalMatch;
@@ -182,7 +193,8 @@
           quickBooksPoMatch.vendorMatches === true &&
           quickBooksPoMatch.dateMatches === true &&
           quickBooksPoMatch.searchComplete === true;
-        const ok = quickBooksPoMatch.matched === true && checksPassed;
+        const ok = quickBooksPoMatch.matched === true && checksPassed &&
+          universalMatchIsAuthoritative('PurchaseOrder', number);
         render(ok ? 'MATCH CONFIRMED · INVOICE AGAINST PO ' + number : 'MATCH REVIEW REQUIRED',
           ok, ok ? 'Company-wide QuickBooks candidate and four checks agree: party identity, document date, reference and total amount passed. ' + (quickBooksPoMatch.reason || '') : (quickBooksPoMatch.reason || 'The QuickBooks candidate needs review; no accounting transfer is enabled.'),
           number, 'invoice');
@@ -201,15 +213,17 @@
       }
       const result = compareInvoiceToPo(latestInvoice, latestPurchaseOrder);
       const number = poNumber(latestPurchaseOrder) || '—';
-      render(result.ok ? 'INVOICE MATCHED AGAINST PO ' + number : 'NO CONFIRMED PO MATCH',
-        result.ok, result.ok ? 'Party, document date, reference and total amount checked · ' + result.reason : result.reason,
+      const ok = result.ok && universalMatchIsAuthoritative('PurchaseOrder', number);
+      render(ok ? 'INVOICE MATCHED AGAINST PO ' + number : 'NO CONFIRMED PO MATCH',
+        ok, result.ok ? 'Party, document date, reference and total amount checked · ' + result.reason : result.reason,
         number, 'invoice');
       return;
     }
     if (latestPurchaseOrder) {
       if (quickBooksQuotationMatch) {
         const result = quickBooksQuotationMatch;
-        const ok = result.matched === true && result.referenceMatches === true && result.buyerMatches === true && result.dateMatches === true && result.amountMatches === true && result.searchComplete === true;
+        const ok = result.matched === true && result.referenceMatches === true && result.buyerMatches === true && result.dateMatches === true && result.amountMatches === true && result.searchComplete === true &&
+          universalMatchIsAuthoritative('Estimate', result.quotationNumber);
         render(ok ? 'MATCH CONFIRMED · PURCHASE ORDER AGAINST ESTIMATE ' + result.quotationNumber : 'PURCHASE ORDER MATCH REVIEW',
           ok, ok ? 'QuickBooks Estimate party, date, reference and total amount match. ' + result.reason : (result.reason || 'The QuickBooks Estimate candidate needs review; no accounting action is enabled.'),
           result.quotationNumber || '', 'po');
@@ -221,8 +235,9 @@
       }
       const result = comparePoToQuotation(latestPurchaseOrder, latestQuotation);
       const number = quoteNumber(latestQuotation) || '—';
-      render(result.ok ? 'PO MATCHED AGAINST QUOTATION ' + number : 'NO CONFIRMED QUOTATION MATCH',
-        result.ok, result.ok ? 'Quotation reference, party, date and total amount checked · ' + result.reason : result.reason,
+      const ok = result.ok && universalMatchIsAuthoritative('Estimate', number);
+      render(ok ? 'PO MATCHED AGAINST QUOTATION ' + number : 'NO CONFIRMED QUOTATION MATCH',
+        ok, result.ok ? 'Quotation reference, party, date and total amount checked · ' + result.reason : result.reason,
         number, 'po');
       return;
     }
@@ -243,16 +258,19 @@
     const doc = event.detail?.document;
     const type = String(event.detail?.documentType || '').toLowerCase();
     if (!doc) return;
-    latestOtherDocument = doc;
+    const isQuotation = type.includes('quotation');
+    const isPurchaseOrder = type.includes('purchase-order') || type === 'po';
+    const isInvoice = type === 'invoice' || type.includes('tax-invoice');
+    latestOtherDocument = (isQuotation || isPurchaseOrder || isInvoice) ? null : doc;
     quickBooksUniversalMatch = null;
-    if (type.includes('quotation')) {
+    if (isQuotation) {
       latestQuotation = doc;
       latestPurchaseOrder = null;
       latestInvoice = null;
-    } else if (type.includes('purchase-order')) {
+    } else if (isPurchaseOrder) {
       latestPurchaseOrder = doc;
       latestInvoice = null;
-    } else if (type === 'invoice' || type.includes('tax-invoice')) {
+    } else if (isInvoice) {
       latestInvoice = doc;
     } else {
       latestQuotation = null;
