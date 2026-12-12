@@ -639,24 +639,34 @@
       const tax = amountValue(invoice.taxDue ?? 0);
       const poSupplierMatch = supplierNameMatches(po.vendor_name) ||
         !!(chosen && po.vendor_id && po.vendor_id === chosen.vendor.id);
-      const eligible = !!(result && result.exceptions === 0 && poSupplierMatch &&
-          total !== null && subtotal !== null && tax !== null &&
-          Math.abs(total - Number(po.total_amount || 0)) <= 0.02 &&
-          Math.abs(subtotal - Number(po.total_amount || 0)) <= 0.02 && Math.abs(tax) <= 0.01);
+      const referenceMatches = !!invoicePoNumber &&
+        normalizeMatchText(invoicePoNumber) === normalizeMatchText(po.doc_number || po.id);
+      const amountMatches = total !== null && Math.abs(total - Number(po.total_amount)) <= 0.02;
+      const vendorMatches = !!poSupplierMatch && !!chosen;
+      const lineItemsMatch = !!(result && result.passed > 0 && result.exceptions === 0);
+      const eligible = referenceMatches && amountMatches && vendorMatches && lineItemsMatch;
+      const checks = [
+        referenceMatches ? 'PO reference matches' : 'PO reference missing or different',
+        amountMatches ? 'invoice total matches' : 'invoice total differs or is unavailable',
+        vendorMatches ? 'QuickBooks vendor matches' : 'vendor identity needs confirmation',
+        lineItemsMatch ? 'all line items, quantities and unit prices match' : 'line-item comparison needs review'
+      ];
       document.dispatchEvent(new CustomEvent('conficel:quickbooks-po-match', {detail:{
         poNumber:po.doc_number || po.id,
         matched:eligible,
-        manuallySelected:!invoicePoNumber || normalizeMatchText(invoicePoNumber) !== normalizeMatchText(po.doc_number),
-        reason:eligible ? 'QuickBooks supplier, exact PO reference, line items, quantities, unit prices and invoice totals passed the Sandbox checks.' :
-          (!poSupplierMatch ? 'The exact PO reference was found, but the supplier identity needs review.' :
-          'QuickBooks PO selected, but one or more line, quantity, price, subtotal, total or tax checks failed.')
+        referenceConfirmed:referenceMatches,
+        amountMatches,
+        vendorMatches,
+        lineItemsMatch,
+        manuallySelected:false,
+        reason:checks.join(' · ')
       }}));
       if (eligible) {
         createDraftBill(invoice, {...po, realm_id: window.quickbooksRealmId}, chosen.vendor);
       } else {
         const warning = document.createElement('p');
         warning.style.cssText = 'font-size:11px;color:#b45309;margin:8px 0;';
-        warning.textContent = 'Bill creation is unavailable: all invoice/PO lines, totals and tax must pass the strict Sandbox checks.';
+        warning.textContent = 'Match requires the exact PO reference, invoice total, vendor identity and complete line-item validation. ' + checks.join('; ') + '.';
         matchPanel.append(warning);
       }
     };
