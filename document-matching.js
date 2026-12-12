@@ -43,32 +43,6 @@
     return Number.isNaN(parsed.getTime()) ? '' : parsed.getFullYear() + '-' + String(parsed.getMonth()+1).padStart(2,'0') + '-' + String(parsed.getDate()).padStart(2,'0');
   };
 
-  function compareLines() {
-    return {ok:true, reason:'Line items are not part of matching'};
-    /* Legacy comparison retained below but is no longer used. */
-    const a = [], b = [];
-    if (!a.length || !b.length) return {ok:false, reason:'Line-item details are missing'};
-    let checked = 0;
-    for (const line of a) {
-      const name = normalize(line.description || line.itemName || line.product);
-      if (!name) return {ok:false, reason:'A line-item description is missing'};
-      const candidates = b.filter(other => {
-        const otherName = normalize(other.description || other.itemName || other.product);
-        return otherName && (name === otherName || name.includes(otherName) || otherName.includes(name));
-      });
-      if (candidates.length !== 1) return {ok:false, reason:'Line items are missing or ambiguous'};
-      const match = candidates[0];
-      const qty = amount(line.quantity), targetQty = amount(match.quantity);
-      const rate = amount(line.unitRate ?? line.unitPrice), targetRate = amount(match.unitRate ?? match.unitPrice);
-      if ([qty,targetQty,rate,targetRate].some(v => v === null)) return {ok:false, reason:'Quantity or unit price needs review'};
-      if (Math.abs(rate-targetRate) > 0.01) return {ok:false, reason:'Unit prices differ'};
-      if (allowPartial ? (qty <= 0 || qty-targetQty > 0.0001) : Math.abs(qty-targetQty) > 0.0001) {
-        return {ok:false, reason:'Quantities differ'};
-      }
-      checked++;
-    }
-    return {ok:checked > 0, reason:checked + ' line item(s) checked'};
-  }
 
   function comparePoToQuotation(po, quotation) {
     const poQuoteRef = normalize(quoteReferenceOnPo(po));
@@ -83,7 +57,7 @@
       return {ok:false, reason:'PO and quotation amounts do not match'};
     }
     const datesMatch = !!documentDate(po) && !!documentDate(quotation) && documentDate(po) === documentDate(quotation);
-    return datesMatch ? compareLines() : {ok:false, reason:'Document dates differ or are missing'};
+    return datesMatch ? {ok:true, reason:'Four fields match; line items are ignored'} : {ok:false, reason:'Document dates differ or are missing'};
   }
 
   function compareInvoiceToPo(invoice, po) {
@@ -209,21 +183,21 @@
       const result = compareInvoiceToPo(latestInvoice, latestPurchaseOrder);
       const number = poNumber(latestPurchaseOrder) || '—';
       render(result.ok ? 'INVOICE MATCHED AGAINST PO ' + number : 'NO CONFIRMED PO MATCH',
-        result.ok, result.ok ? 'Supplier, PO reference, line descriptions, quantities and unit prices checked · ' + result.reason : result.reason,
+        result.ok, result.ok ? 'Party, document date, reference and total amount checked · ' + result.reason : result.reason,
         number, 'invoice');
       return;
     }
     if (latestPurchaseOrder) {
       if (quickBooksQuotationMatch) {
         const result = quickBooksQuotationMatch;
-        const ok = result.matched === true && result.referenceMatches === true && result.buyerMatches === true && result.dateMatches === true && result.amountMatches === true;
+        const ok = result.matched === true && result.referenceMatches === true && result.buyerMatches === true && result.dateMatches === true && result.amountMatches === true && result.searchComplete === true;
         render(ok ? 'MATCH CONFIRMED · PURCHASE ORDER AGAINST ESTIMATE ' + result.quotationNumber : 'PURCHASE ORDER MATCH REVIEW',
           ok, ok ? 'QuickBooks Estimate party, date, reference and total amount match. ' + result.reason : (result.reason || 'The QuickBooks Estimate candidate needs review; no accounting action is enabled.'),
           result.quotationNumber || '', 'po');
         return;
       }
       if (!latestQuotation) {
-        render('WAITING FOR QUOTATION MATCH', false, 'Upload the related quotation to verify this Purchase Order.', '', 'po');
+        render('WAITING FOR QUOTATION MATCH', false, 'Waiting for the company-wide QuickBooks search to verify party, date, reference and total amount.', '', 'po');
         return;
       }
       const result = comparePoToQuotation(latestPurchaseOrder, latestQuotation);
@@ -234,7 +208,7 @@
       return;
     }
     if (latestQuotation) {
-      render('QUOTATION SAVED FOR MATCHING', false, 'Upload the related Purchase Order to check its quotation reference and line items.', '', 'quotation');
+      render('QUOTATION SAVED FOR MATCHING', false, 'Upload the related Purchase Order to check its party, date, quotation reference and total amount.', '', 'quotation');
       return;
     }
     host.hidden = true;
