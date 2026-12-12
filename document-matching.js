@@ -91,8 +91,9 @@
 
   function statusDot(ok) {
     const dot = document.createElement('span');
+    const checking = host.dataset.matchState === 'checking';
     dot.className = 'document-match-dot ' + (ok ? 'is-match' : 'is-review');
-    dot.style.background = ok ? '#16a34a' : '#d97706';
+    dot.style.background = ok ? '#16a34a' : (checking ? '#94a3b8' : '#d97706');
     dot.setAttribute('aria-hidden','true');
     return dot;
   }
@@ -101,10 +102,12 @@
     host.replaceChildren();
     host.hidden = false;
     const card = document.createElement('section');
+    const checking = title === 'CHECKING QUICKBOOKS MATCH';
+    host.dataset.matchState = checking ? 'checking' : (ok ? 'matched' : 'review');
     card.className = 'document-match-card ' + (ok ? 'match-ok' : 'match-review');
     if (!ok) {
-      card.style.borderColor = '#f0c36d';
-      card.style.background = '#fffbeb';
+      card.style.borderColor = checking ? '#cbd5e1' : '#f0c36d';
+      card.style.background = checking ? '#f8fafc' : '#fffbeb';
     }
     const head = document.createElement('div');
     head.className = 'document-match-heading';
@@ -183,7 +186,9 @@
           const refs = quickBooksPoSuggestions.purchaseOrders.map(item => '#' + item.poNumber).join(', ');
           render('PURCHASE ORDER CANDIDATE FOUND', false, 'QuickBooks found ' + quickBooksPoSuggestions.purchaseOrders.length + ' possible PO(s): ' + refs + '. Review the comparison panel below and select Compare selected PO to confirm the match.', '', 'invoice');
         } else {
-          render('NO PURCHASE ORDER MATCH', false, 'No matching supplier PO has been confirmed yet. Load QuickBooks purchase orders or upload the related Purchase Order to verify this invoice.', '', 'invoice');
+          // Company-wide QuickBooks search may still be running. Do not show a
+          // negative/red result while the authoritative candidate search is pending.
+          render('CHECKING QUICKBOOKS MATCH', false, 'Line-item results below are preliminary. Waiting for the company-wide QuickBooks search to confirm PO reference, invoice total and vendor. The transfer button appears only after all required checks pass.', '', 'invoice');
         }
         return;
       }
