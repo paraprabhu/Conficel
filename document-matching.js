@@ -37,7 +37,7 @@
     const value = first(doc, ['invoiceDate','purchaseOrderDate','orderDate','quotationDate','documentDate','date','txn_date','transactionDate']);
     if (!value) return '';
     const text = String(value).trim();
-    const iso = text.match(/^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})/);
+    const iso = text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
     if (iso) return iso[1] + '-' + iso[2].padStart(2,'0') + '-' + iso[3].padStart(2,'0');
     const parsed = new Date(text);
     return Number.isNaN(parsed.getTime()) ? '' : parsed.getFullYear() + '-' + String(parsed.getMonth()+1).padStart(2,'0') + '-' + String(parsed.getDate()).padStart(2,'0');
