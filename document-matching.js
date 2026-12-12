@@ -73,7 +73,7 @@
       return {ok:false, reason:'Invoice and PO amounts do not match'};
     }
     const datesMatch = !!documentDate(invoice) && !!documentDate(po) && documentDate(invoice) === documentDate(po);
-    return datesMatch ? compareLines() : {ok:false, reason:'Document dates differ or are missing'};
+    return datesMatch ? {ok:true, reason:'Four fields match; line items are not used'} : {ok:false, reason:'Document dates differ or are missing'};
   }
 
   function statusDot(ok) {
@@ -154,15 +154,15 @@
       if (!latestPurchaseOrder && quickBooksPoMatch) {
         const number = String(quickBooksPoMatch.poNumber || '—');
         const invoiceRef = normalize(first(latestInvoice, ['purchaseOrderNumber','poNumber','poReference','customerPO']));
-        // QuickBooks performs the authoritative four-part validation: PO reference,
-        // invoice total, vendor identity and line-item checks. Do not re-check the PO
+        // QuickBooks performs the authoritative four-field validation: PO reference,
+        // invoice total, vendor identity and document date. Do not re-check the PO
         // reference here: doing so incorrectly turns a validated QuickBooks match red
         // when the matcher has confirmed the selected PO through its own checks.
         const checksPassed = quickBooksPoMatch.referenceConfirmed === true &&
           quickBooksPoMatch.amountMatches === true &&
           quickBooksPoMatch.vendorMatches === true &&
           quickBooksPoMatch.dateMatches === true &&
-          quickBooksPoMatch.lineItemsMatch === true;
+          quickBooksPoMatch.searchComplete === true;
         const ok = quickBooksPoMatch.matched === true && checksPassed;
         render(ok ? 'MATCH CONFIRMED · INVOICE AGAINST PO ' + number : 'MATCH REVIEW REQUIRED',
           ok, ok ? 'Company-wide QuickBooks candidate and four checks agree: party identity, document date, reference and total amount passed. ' + (quickBooksPoMatch.reason || '') : (quickBooksPoMatch.reason || 'The QuickBooks candidate needs review; no accounting transfer is enabled.'),
