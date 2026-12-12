@@ -66,6 +66,11 @@
     if (!supplier(po) || !supplier(quotation) || supplier(po) !== supplier(quotation)) {
       return {ok:false, reason:'Supplier names do not match exactly'};
     }
+    const poTotal = amount(po.total ?? po.totalAmount ?? po.grandTotal);
+    const quoteTotal = amount(quotation.invoiceTotal ?? quotation.grandTotal ?? quotation.total ?? quotation.documentTotal);
+    if (poTotal === null || quoteTotal === null || Math.abs(poTotal - quoteTotal) > 0.02) {
+      return {ok:false, reason:'PO and quotation amounts do not match'};
+    }
     return compareLines(po, quotation, false);
   }
 
@@ -75,6 +80,11 @@
     if (!invoicePoRef || !poId || invoicePoRef !== poId) return {ok:false, reason:'The invoice does not contain the exact PO number'};
     if (!supplier(invoice) || !supplier(po) || supplier(invoice) !== supplier(po)) {
       return {ok:false, reason:'Supplier names do not match exactly'};
+    }
+    const invoiceTotal = amount(invoice.invoiceTotal ?? invoice.grandTotal ?? invoice.total ?? invoice.documentTotal);
+    const poTotal = amount(po.total ?? po.totalAmount ?? po.grandTotal);
+    if (invoiceTotal === null || poTotal === null || Math.abs(invoiceTotal - poTotal) > 0.02) {
+      return {ok:false, reason:'Invoice and PO amounts do not match'};
     }
     return compareLines(invoice, po, true);
   }
