@@ -151,6 +151,8 @@
     extractButton.disabled = false;
     extractButton.textContent = 'Extract Document';
     setNotice('Your file will be uploaded over HTTPS for OpenAI extraction after your sign-in and free-token allowance are verified.');
+    document.dispatchEvent(new CustomEvent('conficel:document-cleared'));
+    document.dispatchEvent(new CustomEvent('conficel:document-selected', {detail:{fileName:candidate.name, documentType:selectedDocumentType, mode:currentMode}}));
   }
   fileInput.addEventListener('change', event => showFile(event.target.files[0]));
   removeButton.addEventListener('click', () => {
