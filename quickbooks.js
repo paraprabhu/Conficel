@@ -668,7 +668,7 @@
       const poDate = normalizeMatchDate(po.txn_date || po.transactionDate);
       const dateMatches = !!invoiceDate && !!poDate && invoiceDate === poDate;
       const vendorMatches = poSupplierMatch || (!!chosen && ((!!po.vendor_id && po.vendor_id === chosen.vendor.id) || normalizeMatchText(po.vendor_name) === normalizeMatchText(chosen.vendor.display_name)));
-      const lineItemsMatch = !!(result && result.passed > 0 && result.exceptions === 0);
+      const lineItemsMatch = true;
       const eligible = referenceMatches && dateMatches && amountMatches && vendorMatches;
       const checks = [
         invoicePoNumber ? (referenceMatches ? 'document reference matches' : 'document reference differs') : 'document reference missing',
@@ -747,7 +747,7 @@
     }
     addSection('Existing bills / payment status', billMatches, 'bill');
     const disclaimer = document.createElement('p');
-    disclaimer.textContent = 'Suggestions only. Verify supplier, currency, line items and PO before making an accounting decision.';
+    disclaimer.textContent = 'Suggestions only. Confirm party, date, reference and total amount before transfer.';
     disclaimer.style.cssText = 'font-size:10px;color:#64748b;margin:8px 0 0;';
     matchPanel.append(disclaimer);
     matchPanel.hidden = false;
@@ -992,49 +992,25 @@
             Math.abs(poTotal - Number(record.total)) <= 0.01;
           const recordDate = normalizeMatchDate(record.transactionDate || record.date);
           const dateOk = !!poDate && !!recordDate && poDate === recordDate;
-          const refOk = !quoteRef || norm(record.documentNumber) === norm(quoteRef);
+          const refOk = !!quoteRef && norm(record.documentNumber) === norm(quoteRef);
           return partyOk && totalOk && dateOk && refOk;
         });
-        const compareEstimateLines = (sourceLines, targetLines) => {
-          if (!sourceLines.length || !targetLines.length) return {ok:false, reason:'Complete line-item data is unavailable'};
-          if (sourceLines.length !== targetLines.length) return {ok:false, reason:'The number of line items differs'};
-          let passed = 0;
-          for (const line of sourceLines) {
-            const description = norm(pick(line,['description','itemName','item_name','product','name']));
-            const matches = targetLines.filter(other => {
-              const otherDescription = norm(pick(other,['description','item_name','itemName','product','name']));
-              return description && otherDescription && (description === otherDescription ||
-                description.includes(otherDescription) || otherDescription.includes(description));
-            });
-            if (matches.length !== 1) return {ok:false, reason:'Line descriptions are missing or ambiguous'};
-            const other = matches[0];
-            const qty = num(pick(line,['quantity','qty']));
-            const otherQty = num(pick(other,['quantity','qty']));
-            const rate = num(pick(line,['unitRate','unitPrice','unit_price','rate']));
-            const otherRate = num(pick(other,['unit_price','unitRate','unitPrice','rate']));
-            if ([qty,otherQty,rate,otherRate].some(value => value === null) ||
-                Math.abs(qty-otherQty) > 0.0001 || Math.abs(rate-otherRate) > 0.01) {
-              return {ok:false, reason:'Line quantities or unit prices differ'};
-            }
-            passed++;
-          }
-          return {ok:passed === sourceLines.length, reason:passed + ' line item(s) matched'};
-        };
         const selectedEstimate = candidates.length === 1 ? candidates[0] : null;
         const lineCheck = selectedEstimate
-          ? {ok:true,reason:'Line items are not part of matching'}
+          ? {ok:true,reason:'Four fields matched; line items are ignored'}
           : {ok:false,reason:candidates.length > 1
-            ? 'More than one Estimate matches buyer and total; an explicit quotation reference is needed'
-            : 'No Estimate matches the available buyer, total and quotation-reference details'};
+            ? 'More than one Estimate matches all four fields; manual review is required'
+            : 'No Estimate matches party, date, reference and total amount'};
         document.dispatchEvent(new CustomEvent('conficel:quickbooks-quotation-match', {detail:{
-          matched:!!(selectedEstimate && lineCheck.ok),
+          matched:!!(selectedEstimate && lineCheck.ok && result.complete !== false && !(result.errors || []).length),
           quotationNumber:selectedEstimate?.documentNumber || '',
           estimateId:selectedEstimate?.externalId || '',
-          referenceMatches:!!(selectedEstimate && (!quoteRef || norm(selectedEstimate.documentNumber) === norm(quoteRef))),
+          referenceMatches:!!(selectedEstimate && !!quoteRef && norm(selectedEstimate.documentNumber) === norm(quoteRef)),
           buyerMatches:!!selectedEstimate,
           amountMatches:!!selectedEstimate,
           dateMatches:!!selectedEstimate,
           lineItemsMatch:true,
+          searchComplete:result.complete !== false && !(result.errors || []).length,
           reason:lineCheck.reason
         }}));
       }
@@ -1107,8 +1083,8 @@
       const note = document.createElement('p');
       note.textContent = candidates.length
         ? (isUploadedPo
-          ? 'Relevant quotation candidates (' + candidates.length + '): buyer and total match. Line items must also match before confirmation.'
-          : 'Potential accounting candidates (' + candidates.length + '). These are suggestions only; validate party roles and line items before confirming a match.')
+          ? 'Relevant quotation candidates (' + candidates.length + '): buyer and total match. Document date and reference must also match before confirmation.'
+          : 'Potential accounting candidates (' + candidates.length + '). These are suggestions only; validate party, date, reference and total before confirming a match.')
         : (isUploadedPo
           ? 'No quotation currently matches this Purchase Order by buyer and total' +
             (reference ? ' and quotation reference.' : '. Add the source quotation reference if available. Matching document numbers alone are not sufficient.')
