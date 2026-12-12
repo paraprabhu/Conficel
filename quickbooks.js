@@ -35,6 +35,7 @@
   let quickbooksCreateBillAction = null;
   let quickbooksCreateBillPoNumber = '';
   let universalSearchComplete = false;
+  let queuedUniversalDocument = null;
   let autoLoadPromise = null;
   let lastAutoSyncAt = 0;
   const AUTO_SYNC_INTERVAL_MS = 15 * 60 * 1000;
@@ -857,7 +858,12 @@
   }
 
   async function searchQuickBooksCompany(documentData) {
-    if (!activeRealmId || !documentData || universalSearchInFlight) return;
+    if (!activeRealmId || !documentData) return;
+    if (universalSearchInFlight) {
+      // Retain the newest extracted document and match it after the active search.
+      queuedUniversalDocument = documentData;
+      return;
+    }
     universalSearchInFlight = true;
     universalSearchComplete = false;
     const panel = ensureUniversalSearchPanel();
@@ -962,7 +968,7 @@
               : 'No unique QuickBooks record matches all four fields.';
       document.dispatchEvent(new CustomEvent('conficel:quickbooks-four-field-match', {detail:{
         matched:!!uniqueMatch, unique:allCandidates.length === 1,
-        recordType:uniqueMatch?.record.entityType || '',
+        recordType:uniqueMatch?.record.quickbooksType || '',
         recordNumber:uniqueMatch?.record.documentNumber || '',
         recordId:uniqueMatch?.record.externalId || '',
         partyMatches:!!uniqueMatch, dateMatches:!!uniqueMatch,
@@ -1148,6 +1154,9 @@
       panel.hidden = false;
     } finally {
       universalSearchInFlight = false;
+      const nextDocument = queuedUniversalDocument;
+      queuedUniversalDocument = null;
+      if (nextDocument && activeRealmId) searchQuickBooksCompany(nextDocument);
     }
   }
 
