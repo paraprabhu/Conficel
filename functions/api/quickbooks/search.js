@@ -52,7 +52,7 @@ function normalizeRecord(type,value){
     (balance!==null?(Number(balance)<=0?"Paid":Number(balance)<Number(total||0)?"Partially paid":"Unpaid"):"");
   const lineArray=Array.isArray(value.Line)?value.Line:[];
   return {
-    provider:"quickbooks",entityType:ENTITY_MAP[type],externalId:String(value.Id||""),
+    provider:"quickbooks",quickbooksType:type,entityType:ENTITY_MAP[type],externalId:String(value.Id||""),
     documentNumber:String(value.DocNumber||value.Name||value.AcctNum||""),
     partyId:String(partyRef.value||value.Id||""),
     partyName:String(partyRef.name||value.DisplayName||value.CompanyName||value.Name||""),
