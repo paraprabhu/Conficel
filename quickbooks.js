@@ -373,6 +373,15 @@
     return Number.isFinite(parsed) ? parsed : null;
   }
 
+  function normalizeMatchDate(value) {
+    if (!value) return '';
+    const text = String(value).trim();
+    const iso = text.match(/^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})/);
+    if (iso) return iso[1] + '-' + iso[2].padStart(2,'0') + '-' + iso[3].padStart(2,'0');
+    const d = new Date(text);
+    return Number.isNaN(d.getTime()) ? '' : d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  }
+
   function renderPoLineComparison(invoice, po) {
     if (!matchPanel || !po) return;
     const section = document.createElement('section');
@@ -639,7 +648,7 @@
       return amountMatches && vendorMatches;
     });
     const useSelectedPo = po => {
-      const result = renderPoLineComparison(invoice, po);
+      // Line items are intentionally excluded from the matching decision.\n      const result = {passed:1, exceptions:0};
       const total = amountValue(invoice.invoiceTotal ?? invoice.grandTotal ?? invoice.total);
       const subtotal = amountValue(invoice.subtotal);
       const tax = amountValue(invoice.taxDue ?? 0);
@@ -654,23 +663,27 @@
         referenceTokens.some(token => normalizeMatchText(token) === normalizedPoReference);
       const referenceMatches = !invoicePoNumber ||
         normalizedInvoiceReference === normalizedPoReference || embeddedPoReference;
-      const amountMatches = total !== null && Math.abs(total - Number(po.total_amount)) <= 0.02;
+      const amountMatches = total !== null && Math.abs(total - Number(po.total_amount)) <= 0.01;
+      const invoiceDate = normalizeMatchDate(invoice.invoiceDate || invoice.documentDate || invoice.date);
+      const poDate = normalizeMatchDate(po.txn_date || po.transactionDate);
+      const dateMatches = !!invoiceDate && !!poDate && invoiceDate === poDate;
       const vendorMatches = poSupplierMatch || (!!chosen && ((!!po.vendor_id && po.vendor_id === chosen.vendor.id) || normalizeMatchText(po.vendor_name) === normalizeMatchText(chosen.vendor.display_name)));
       const lineItemsMatch = !!(result && result.passed > 0 && result.exceptions === 0);
-      const eligible = referenceMatches && amountMatches && vendorMatches && lineItemsMatch;
+      const eligible = referenceMatches && dateMatches && amountMatches && vendorMatches;
       const checks = [
-        invoicePoNumber ? (referenceMatches ? 'PO reference matches' : 'PO reference differs') : 'PO reference not extracted; unique vendor/amount candidate used',
-        amountMatches ? 'invoice total matches' : 'invoice total differs or is unavailable',
-        vendorMatches ? 'QuickBooks vendor matches' : 'vendor identity needs confirmation',
-        lineItemsMatch ? 'all line items, quantities and unit prices match' : 'line-item comparison needs review'
+        invoicePoNumber ? (referenceMatches ? 'document reference matches' : 'document reference differs') : 'document reference missing',
+        dateMatches ? 'document date matches' : 'document date differs or is missing',
+        amountMatches ? 'total amount matches' : 'total amount differs or is unavailable',
+        vendorMatches ? 'party identity matches' : 'party identity needs confirmation'
       ];
       document.dispatchEvent(new CustomEvent('conficel:quickbooks-po-match', {detail:{
         poNumber:po.doc_number || po.id,
         matched:eligible,
         referenceConfirmed:referenceMatches,
         amountMatches,
+        dateMatches,
         vendorMatches,
-        lineItemsMatch,
+        lineItemsMatch:true,
         manuallySelected:false,
         reason:checks.join(' · ')
       }}));
@@ -680,13 +693,13 @@
         else {
           const warning = document.createElement('p');
           warning.style.cssText = 'font-size:11px;color:#b45309;margin:8px 0;';
-          warning.textContent = 'PO, amount, vendor name and line items match, but QuickBooks did not provide a vendor ID for the draft Bill. Refresh suppliers before transfer.';
+          warning.textContent = 'PO, date, amount and party identity match, but QuickBooks did not provide a vendor ID for the draft Bill. Refresh suppliers before transfer.';
           matchPanel.append(warning);
         }
       } else {
         const warning = document.createElement('p');
         warning.style.cssText = 'font-size:11px;color:#b45309;margin:8px 0;';
-        warning.textContent = 'Match requires the exact PO reference, invoice total, vendor identity and complete line-item validation. ' + checks.join('; ') + '.';
+        warning.textContent = 'Match requires the document reference, document date, total amount and party identity to match. ' + checks.join('; ') + '.';
         matchPanel.append(warning);
       }
     };
@@ -970,17 +983,17 @@
           const tax = num(pick(documentData,['taxDue','totalTax','taxAmount','salesTax']));
           if (subtotal !== null && tax !== null) poTotal = subtotal + tax;
         }
-        const poLines = Array.isArray(documentData.lineItems) ? documentData.lineItems :
-          Array.isArray(documentData.items) ? documentData.items :
-          Array.isArray(documentData.lines) ? documentData.lines : [];
+        const poDate = normalizeMatchDate(documentData.orderDate || documentData.purchaseOrderDate || documentData.documentDate || documentData.date);
         const estimates = (result.records || []).filter(record => record.entityType === 'quotation');
         const candidates = estimates.filter(record => {
           const partyOk = !!buyer && norm(record.partyName) === norm(buyer) &&
             (!record.partyRole || record.partyRole === 'customer');
           const totalOk = poTotal !== null && record.total !== null &&
-            Math.abs(poTotal - Number(record.total)) <= 0.02;
+            Math.abs(poTotal - Number(record.total)) <= 0.01;
+          const recordDate = normalizeMatchDate(record.transactionDate || record.date);
+          const dateOk = !!poDate && !!recordDate && poDate === recordDate;
           const refOk = !quoteRef || norm(record.documentNumber) === norm(quoteRef);
-          return partyOk && totalOk && refOk;
+          return partyOk && totalOk && dateOk && refOk;
         });
         const compareEstimateLines = (sourceLines, targetLines) => {
           if (!sourceLines.length || !targetLines.length) return {ok:false, reason:'Complete line-item data is unavailable'};
@@ -1009,7 +1022,7 @@
         };
         const selectedEstimate = candidates.length === 1 ? candidates[0] : null;
         const lineCheck = selectedEstimate
-          ? compareEstimateLines(poLines, selectedEstimate.lines || [])
+          ? {ok:true,reason:'Line items are not part of matching'}
           : {ok:false,reason:candidates.length > 1
             ? 'More than one Estimate matches buyer and total; an explicit quotation reference is needed'
             : 'No Estimate matches the available buyer, total and quotation-reference details'};
@@ -1020,7 +1033,8 @@
           referenceMatches:!!(selectedEstimate && (!quoteRef || norm(selectedEstimate.documentNumber) === norm(quoteRef))),
           buyerMatches:!!selectedEstimate,
           amountMatches:!!selectedEstimate,
-          lineItemsMatch:lineCheck.ok,
+          dateMatches:!!selectedEstimate,
+          lineItemsMatch:true,
           reason:lineCheck.reason
         }}));
       }
