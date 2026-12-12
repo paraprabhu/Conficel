@@ -482,7 +482,7 @@
           const refreshed = await refresh.json().catch(() => ({}));
           if (!refresh.ok) throw new Error(refreshed.error || 'Could not refresh QuickBooks connection.');
           response = await send();
-          result = await response.json().catch(() => ({}));
+          result = await readResult(response);
         }
         if (!response.ok || !result.ok || !result.bill) {
           const diagnostics = [
@@ -1362,8 +1362,18 @@
           body:JSON.stringify({realm_id:activeRealmId,document:payloadDocument}),
           cache:'no-store'
         });
+        const readResult = async response => {
+          const raw = await response.text();
+          let data = {};
+          try { data = raw ? JSON.parse(raw) : {}; } catch {}
+          if (!data || typeof data !== 'object') data = {};
+          if (!response.ok && !data.error && !data.message) {
+            data.error = 'Estimate API returned HTTP ' + response.status + ' (' + (response.headers.get('content-type') || 'unknown content type') + '). Response: ' + raw.slice(0,1200);
+          }
+          return data;
+        };
         let response = await send();
-        let result = await response.json().catch(() => ({}));
+        let result = await readResult(response);
         if (response.status === 409 && result.code === 'refresh_required') {
           const refresh = await fetch('/api/quickbooks/refresh', {
             method:'POST',
