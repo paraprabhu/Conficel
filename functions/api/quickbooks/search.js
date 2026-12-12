@@ -75,9 +75,15 @@ export async function onRequestGet({request,env}){
   const params=new URL(request.url).searchParams;
   const realmId=(params.get("realm_id")||"").trim();
   const requested=(params.get("types")||"").split(",").map(v=>v.trim()).filter(Boolean);
-  const types=requested.length?requested:[...ALLOWED];
+  const requestedTypes=requested.length?requested:[...ALLOWED];
   if(!realmId||realmId.length>128)return json({error:"A valid QuickBooks company ID is required."},400);
-  if(types.length>ALLOWED.size||types.some(type=>!ALLOWED.has(type)))return json({error:"One or more requested QuickBooks record categories are not supported."},400);
+  if(requestedTypes.length>ALLOWED.size||requestedTypes.some(type=>!ALLOWED.has(type)))return json({error:"One or more requested QuickBooks record categories are not supported."},400);
+  // These names are not queryable through the QBO Accounting REST v3 query endpoint.
+  // Sales Orders use a separate premium GraphQL API without a company-wide list query;
+  // Item Receipts are not exposed by the QBO API; Checks are represented by Purchase records.
+  const notQueryable=new Set(["SalesOrder","ItemReceipt","Check"]);
+  const types=requestedTypes.filter(type=>!notQueryable.has(type));
+  const unsupportedTypes=requestedTypes.filter(type=>notQueryable.has(type));
   const query=base+"/rest/v1/quickbooks_connections?select=realm_id,environment,access_token_encrypted,access_token_expires_at&user_id=eq."+
     encodeURIComponent(user.id)+"&realm_id=eq."+encodeURIComponent(realmId)+"&limit=1";
   const lookup=await fetch(query,{headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:"Bearer "+env.SUPABASE_SERVICE_ROLE_KEY}});
@@ -91,6 +97,11 @@ export async function onRequestGet({request,env}){
   let token;try{token=await decrypt(row.access_token_encrypted,await decryptKey(env.INTUIT_TOKEN_ENCRYPTION_KEY));}
   catch{return json({error:"The saved QuickBooks token could not be decrypted. Reconnect the sandbox company."},503);}
   const records=[],errors=[],categoryStatus={};
+  unsupportedTypes.forEach(type=>{
+    categoryStatus[type]={count:0,complete:true,unsupported:true,
+      note:type==="SalesOrder"?"Separate Sales Order GraphQL API; no company-wide list operation is available.":
+        type==="ItemReceipt"?"Not exposed by the QuickBooks Online API.":"QuickBooks checks are represented through Purchase records."};
+  });
   const baseUrl="https://sandbox-quickbooks.api.intuit.com/v3/company/"+encodeURIComponent(realmId)+"/query?query=";
   for(const type of types){
     let start=1, pages=0, categoryRecords=0, complete=true;
@@ -116,7 +127,8 @@ export async function onRequestGet({request,env}){
   }
   return json({
     provider:"quickbooks",company_id:realmId,records,record_count:records.length,
-    categories:categoryStatus,errors,complete:errors.length===0&&Object.values(categoryStatus).every(item=>item.complete),
-    note:"Read-only company search. No accounting records were created or modified."
+    categories:categoryStatus,errors,complete:errors.length===0&&types.every(type=>categoryStatus[type]?.complete===true),
+    unsupported_categories:unsupportedTypes,
+    note:"Read-only search of all queryable QuickBooks Online Accounting REST categories. Unsupported API categories are reported separately; no accounting records were created or modified."
   });
 }
