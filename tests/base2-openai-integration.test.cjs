@@ -182,7 +182,7 @@ test('admin account may reserve and verify documents up to 500 pages while custo
 test('admin page-limit exemption is tied to the verified info@conficel.com Supabase identity', () => {
   const trial = read('functions/api/free-trial.js');
   const parser = read('functions/api/openai-parse.js');
-  assert.match(trial,/user\.email \|\| ''\)\.trim\(\)\.toLowerCase\(\) === 'info@conficel\.com'/);
+  assert.match(trial,/\(user\.email \|\| ''\)\.trim\(\)\.toLowerCase\(\) === 'info@conficel\.com'/);
   assert.match(parser,/payload\.userEmail === "info@conficel\.com"/);
-  assert.match(parser,/(user\.email \|\| ""\)\.trim\(\)\.toLowerCase\(\) === "info@conficel\.com"/);
+  assert.match(parser,/\(user\.email \|\| ""\)\.trim\(\)\.toLowerCase\(\) === "info@conficel\.com"/);
 });
