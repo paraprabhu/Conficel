@@ -381,6 +381,32 @@
     panel.hidden = false;
   }
 
+  // Universal QuickBooks destination registry. A detected document is mapped to
+  // the appropriate QBO transaction family; supporting documents are attached
+  // to an existing transaction rather than incorrectly posted as new entries.
+  const QUICKBOOKS_DOCUMENT_DESTINATIONS = [
+    {match:/quotation|quote|sales estimate/, entity:'Estimate', label:'Estimate', action:'create'},
+    {match:/purchase order|\bpo\b/, entity:'PurchaseOrder', label:'Purchase Order', action:'create'},
+    {match:/sales order|customer order/, entity:'SalesOrder', label:'Sales Order', action:'create'},
+    {match:/supplier invoice|vendor invoice|\bbill\b/, entity:'Bill', label:'Bill', action:'create'},
+    {match:/tax invoice|sales invoice|customer invoice|\binvoice\b/, entity:'Invoice', label:'Invoice', action:'create'},
+    {match:/sales receipt|cash sale/, entity:'SalesReceipt', label:'Sales Receipt', action:'create'},
+    {match:/customer credit note|credit memo/, entity:'CreditMemo', label:'Credit Memo', action:'create'},
+    {match:/supplier credit note|vendor credit/, entity:'VendorCredit', label:'Vendor Credit', action:'create'},
+    {match:/customer payment|payment receipt|remittance advice/, entity:'Payment', label:'Payment', action:'create'},
+    {match:/supplier payment|bill payment/, entity:'BillPayment', label:'Bill Payment', action:'create'},
+    {match:/customer refund|refund receipt/, entity:'RefundReceipt', label:'Refund Receipt', action:'create'},
+    {match:/cash purchase|expense voucher|purchase receipt/, entity:'Purchase', label:'Purchase / Expense', action:'create'},
+    {match:/bank deposit|deposit slip/, entity:'Deposit', label:'Deposit', action:'create'},
+    {match:/bank transfer|fund transfer/, entity:'Transfer', label:'Transfer', action:'create'},
+    {match:/journal voucher|journal entry|accounting adjustment/, entity:'JournalEntry', label:'Journal Entry', action:'create'},
+    {match:/goods receipt|delivery note|\bgrn\b|packing slip|supporting document/, entity:'Attachment', label:'Attach to existing QuickBooks record', action:'attach'}
+  ];
+  function recommendQuickBooksDestination(documentType) {
+    const normalized = String(documentType || '').toLowerCase().replace(/[_-]+/g,' ').trim();
+    return QUICKBOOKS_DOCUMENT_DESTINATIONS.find(item => item.match.test(normalized)) || null;
+  }
+
   function normalizeMatchText(value) {
     return String(value || '').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
   }
@@ -1291,6 +1317,12 @@
     const type = String(event.detail?.documentType || '').toLowerCase();
     latestExtractedDocument = event.detail?.document ? {...event.detail.document, _conficelDocumentType:type} : null;
     if (!latestExtractedDocument || type.includes('cheque')) return;
+    const destination = recommendQuickBooksDestination(type);
+    document.dispatchEvent(new CustomEvent('conficel:quickbooks-destination-recommended', {
+      detail: destination ? {...destination, documentType:type} : {
+        entity:'ReviewRequired', label:'Review document type before saving', action:'review', documentType:type
+      }
+    }));
     if (type.includes('invoice') || type.includes('tax-invoice')) latestInvoice = latestExtractedDocument;
     if (activeRealmId) {
       searchQuickBooksCompany(latestExtractedDocument);
