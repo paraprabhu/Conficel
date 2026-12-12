@@ -642,7 +642,7 @@
       const referenceMatches = !!invoicePoNumber &&
         normalizeMatchText(invoicePoNumber) === normalizeMatchText(po.doc_number || po.id);
       const amountMatches = total !== null && Math.abs(total - Number(po.total_amount)) <= 0.02;
-      const vendorMatches = !!poSupplierMatch && !!chosen;
+      const vendorMatches = !!chosen && ((!!po.vendor_id && po.vendor_id === chosen.vendor.id) || normalizeMatchText(po.vendor_name) === normalizeMatchText(chosen.vendor.display_name));
       const lineItemsMatch = !!(result && result.passed > 0 && result.exceptions === 0);
       const eligible = referenceMatches && amountMatches && vendorMatches && lineItemsMatch;
       const checks = [
