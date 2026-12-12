@@ -163,21 +163,30 @@
   }
 
   function refresh() {
-    if (latestOtherDocument) {
+    if (latestInvoice || latestPurchaseOrder || latestOtherDocument) {
       const result = quickBooksUniversalMatch;
       if (!result) {
         render('CHECKING QUICKBOOKS MATCH', false, 'Waiting for the full company-wide search to verify party, document date, reference and total amount.', '', '');
         return;
       }
-      const ok = result.matched === true && result.searchComplete === true &&
+      const expectedType = latestInvoice ? 'PurchaseOrder' : latestPurchaseOrder ? 'Estimate' : '';
+      const actualType = normalize(result.recordType).replace(/ /g, '');
+      const expected = normalize(expectedType).replace(/ /g, '');
+      const fieldsPassed = result.matched === true && result.searchComplete === true &&
         result.partyMatches === true && result.dateMatches === true &&
         result.referenceMatches === true && result.amountMatches === true;
+      const ok = fieldsPassed && (!expectedType || actualType === expected);
       const reference = result.recordNumber || '';
-      render(ok ? 'MATCH CONFIRMED · ' + String(result.recordType || 'RECORD').toUpperCase() + ' ' + reference
-        : 'QUICKBOOKS MATCH REVIEW',
-        ok, ok ? 'All four fields match uniquely against QuickBooks ' + result.recordType + ' #' + reference + '.'
-          : (result.reason || 'The record needs manual review; no transfer is enabled.'),
-        reference, '');
+      const actionType = ok && latestInvoice && actualType === 'purchaseorder' ? 'invoice' : '';
+      const title = ok
+        ? (latestInvoice ? 'MATCH CONFIRMED · INVOICE AGAINST PO ' + reference
+          : latestPurchaseOrder ? 'MATCH CONFIRMED · PURCHASE ORDER AGAINST ESTIMATE ' + reference
+          : 'MATCH CONFIRMED · ' + String(result.recordType || 'RECORD').toUpperCase() + ' ' + reference)
+        : 'QUICKBOOKS MATCH REVIEW';
+      render(title, ok, ok
+        ? 'All four fields match uniquely against QuickBooks ' + result.recordType + ' #' + reference + '.'
+        : (result.reason || 'The record needs manual review; no transfer is enabled.'),
+        reference, actionType);
       return;
     }
     if (latestInvoice) {
