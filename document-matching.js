@@ -8,6 +8,7 @@
   let quickBooksReadyForPo = '';
   let quickBooksPoMatch = null;
   let quickBooksPoSuggestions = null;
+  let quickBooksQuotationMatch = null;
   let transferState = 'idle';
 
   const normalize = value => String(value ?? '').toLowerCase()
@@ -200,6 +201,14 @@
       return;
     }
     if (latestPurchaseOrder) {
+      if (quickBooksQuotationMatch) {
+        const result = quickBooksQuotationMatch;
+        const ok = result.matched === true && result.referenceMatches === true && result.buyerMatches === true && result.amountMatches === true && result.lineItemsMatch === true;
+        render(ok ? 'MATCH CONFIRMED · PURCHASE ORDER AGAINST ESTIMATE ' + result.quotationNumber : 'PURCHASE ORDER MATCH REVIEW',
+          ok, ok ? 'QuickBooks Estimate reference, buyer, total and all line items, quantities and unit prices match. ' + result.reason : (result.reason || 'The QuickBooks Estimate candidate needs review; no accounting action is enabled.'),
+          result.quotationNumber || '', 'po');
+        return;
+      }
       if (!latestQuotation) {
         render('WAITING FOR QUOTATION MATCH', false, 'Upload the related quotation to verify this Purchase Order.', '', 'po');
         return;
@@ -220,7 +229,7 @@
 
   document.addEventListener('conficel:document-cleared', () => {
     latestQuotation = null; latestPurchaseOrder = null; latestInvoice = null;
-    quickBooksReadyForPo = ''; quickBooksPoMatch = null; quickBooksPoSuggestions = null; transferState = 'idle'; host.replaceChildren(); host.hidden = true;
+    quickBooksReadyForPo = ''; quickBooksPoMatch = null; quickBooksPoSuggestions = null; quickBooksQuotationMatch = null; transferState = 'idle'; host.replaceChildren(); host.hidden = true;
   });
 
   document.addEventListener('conficel:document-extracted', event => {
@@ -241,6 +250,12 @@
     quickBooksReadyForPo = '';
     quickBooksPoMatch = null;
     quickBooksPoSuggestions = null;
+    quickBooksQuotationMatch = null;
+    refresh();
+  });
+
+  document.addEventListener('conficel:quickbooks-quotation-match', event => {
+    quickBooksQuotationMatch = event.detail || null;
     refresh();
   });
 
