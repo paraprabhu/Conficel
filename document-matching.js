@@ -168,8 +168,8 @@
           quickBooksPoMatch.vendorMatches === true &&
           quickBooksPoMatch.lineItemsMatch === true;
         const ok = quickBooksPoMatch.matched === true && checksPassed;
-        render(ok ? 'INVOICE MATCHED AGAINST PO ' + number : 'NO CONFIRMED PO MATCH',
-          ok, ok ? 'PO reference, invoice amount, vendor and line-item validation all passed. ' + (quickBooksPoMatch.reason || '') : (quickBooksPoMatch.reason || 'One or more PO validation checks did not pass.'),
+        render(ok ? 'MATCH CONFIRMED · INVOICE AGAINST PO ' + number : 'MATCH REVIEW REQUIRED',
+          ok, ok ? 'Company-wide QuickBooks candidate and detailed PO checks agree: PO reference, invoice amount, vendor identity and line items passed. ' + (quickBooksPoMatch.reason || '') : (quickBooksPoMatch.reason || 'The QuickBooks candidate needs review; no accounting transfer is enabled.'),
           number, 'invoice');
         return;
       }
