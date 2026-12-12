@@ -648,7 +648,7 @@
       const referenceMatches = !invoicePoNumber ||
         normalizeMatchText(invoicePoNumber) === normalizeMatchText(po.doc_number || po.id);
       const amountMatches = total !== null && Math.abs(total - Number(po.total_amount)) <= 0.02;
-      const vendorMatches = !!chosen && ((!!po.vendor_id && po.vendor_id === chosen.vendor.id) || normalizeMatchText(po.vendor_name) === normalizeMatchText(chosen.vendor.display_name));
+      const vendorMatches = poSupplierMatch || (!!chosen && ((!!po.vendor_id && po.vendor_id === chosen.vendor.id) || normalizeMatchText(po.vendor_name) === normalizeMatchText(chosen.vendor.display_name)));
       const lineItemsMatch = !!(result && result.passed > 0 && result.exceptions === 0);
       const eligible = referenceMatches && amountMatches && vendorMatches && lineItemsMatch;
       const checks = [
@@ -668,7 +668,14 @@
         reason:checks.join(' · ')
       }}));
       if (eligible) {
-        createDraftBill(invoice, {...po, realm_id: window.quickbooksRealmId}, chosen.vendor);
+        const matchedVendor = chosen?.vendor || vendorRecords.find(vendor => String(vendor.id) === String(po.vendor_id)) || {id:po.vendor_id, display_name:po.vendor_name};
+        if (matchedVendor?.id) createDraftBill(invoice, {...po, realm_id: window.quickbooksRealmId}, matchedVendor);
+        else {
+          const warning = document.createElement('p');
+          warning.style.cssText = 'font-size:11px;color:#b45309;margin:8px 0;';
+          warning.textContent = 'PO, amount, vendor name and line items match, but QuickBooks did not provide a vendor ID for the draft Bill. Refresh suppliers before transfer.';
+          matchPanel.append(warning);
+        }
       } else {
         const warning = document.createElement('p');
         warning.style.cssText = 'font-size:11px;color:#b45309;margin:8px 0;';
@@ -850,6 +857,45 @@
     return universalSearchPanel;
   }
 
+  function mergeCompanySearchPurchaseOrders(records) {
+    const fromCompanySearch = (Array.isArray(records) ? records : [])
+      .filter(record => record.entityType === 'purchase_order')
+      .map(record => ({
+        id:String(record.externalId || ''),
+        doc_number:String(record.documentNumber || ''),
+        vendor_id:String(record.partyId || ''),
+        vendor_name:String(record.partyName || ''),
+        total_amount:record.total == null ? null : Number(record.total),
+        currency:String(record.currency || ''),
+        status:String(record.status || ''),
+        txn_date:String(record.transactionDate || ''),
+        lines:(Array.isArray(record.lines) ? record.lines : []).map(line => ({
+          id:String(line.id || ''),
+          item_name:String(line.item_name || line.description || ''),
+          description:String(line.description || line.item_name || ''),
+          quantity:line.quantity == null ? null : Number(line.quantity),
+          unit_price:line.unit_price == null ? null : Number(line.unit_price),
+          amount:line.amount == null ? 0 : Number(line.amount)
+        }))
+      }))
+      .filter(po => po.id && po.doc_number);
+    if (!fromCompanySearch.length) return 0;
+    const merged = new Map();
+    purchaseOrderRecords.forEach(po => merged.set(String(po.id || po.doc_number), po));
+    fromCompanySearch.forEach(po => {
+      const key = String(po.id || po.doc_number);
+      const existing = merged.get(key);
+      // Prefer the full-company record when it includes line details; retain
+      // already-loaded richer PO lines if the company-search response is sparse.
+      if (existing && (!po.lines.length || po.lines.length < (existing.lines || []).length)) {
+        po.lines = existing.lines || [];
+      }
+      merged.set(key, {...existing, ...po});
+    });
+    purchaseOrderRecords = [...merged.values()];
+    return fromCompanySearch.length;
+  }
+
   async function searchQuickBooksCompany(documentData) {
     if (!activeRealmId || !documentData || universalSearchInFlight) return;
     universalSearchInFlight = true;
@@ -878,6 +924,8 @@
         result = await response.json().catch(() => ({}));
       }
       if (!response.ok || !Array.isArray(result.records)) throw new Error(result.error || 'Could not search QuickBooks company records.');
+      const companyPoCount = mergeCompanySearchPurchaseOrders(result.records);
+      if (companyPoCount && latestInvoice) renderInvoiceMatches(latestInvoice);
       const accounting = window.ConfiCelAccounting;
       if (accounting) {
         // Register the live QuickBooks adapter against the shared provider-neutral contract.
