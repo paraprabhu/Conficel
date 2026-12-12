@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - base2-openai-extraction-integration-2026-11-08
+      - global-launch/country-routing-foundation
   pull_request:
     branches:
       - base2-openai-extraction-integration-2026-11-08
