@@ -990,7 +990,9 @@
           ['taxDue','Tax Due',exportDocument.taxDue],
           ['invoiceTotal','Invoice Total',exportDocument.invoiceTotal],
           ['orderTotal','Order Total',exportDocument.orderTotal],
-          ['documentTotal','Document Total',exportDocument.documentTotal],\n          ['grandTotal','Grand Total',exportDocument.grandTotal],\n          ['grandTotalSource','Grand Total Source',exportDocument.grandTotalSource],\n          ['grandTotalSource','Grand Total Source',exportDocument.grandTotalSource],
+          ['documentTotal','Document Total',exportDocument.documentTotal],
+          ['grandTotal','Grand Total',exportDocument.grandTotal],
+          ['grandTotalSource','Grand Total Source',exportDocument.grandTotalSource],
           ['totalTax','Total Tax',exportDocument.totalTax]
         ].filter(([, ,value]) => hasCapturedValue(value)));
         const rows = [
