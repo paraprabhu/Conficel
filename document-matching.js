@@ -9,6 +9,8 @@
   let quickBooksPoMatch = null;
   let quickBooksPoSuggestions = null;
   let quickBooksQuotationMatch = null;
+  let quickBooksUniversalMatch = null;
+  let latestOtherDocument = null;
   let transferState = 'idle';
 
   const normalize = value => String(value ?? '').toLowerCase()
@@ -150,6 +152,23 @@
   }
 
   function refresh() {
+    if (latestOtherDocument) {
+      const result = quickBooksUniversalMatch;
+      if (!result) {
+        render('CHECKING QUICKBOOKS MATCH', false, 'Waiting for the full company-wide search to verify party, document date, reference and total amount.', '', '');
+        return;
+      }
+      const ok = result.matched === true && result.searchComplete === true &&
+        result.partyMatches === true && result.dateMatches === true &&
+        result.referenceMatches === true && result.amountMatches === true;
+      const reference = result.recordNumber || '';
+      render(ok ? 'MATCH CONFIRMED · ' + String(result.recordType || 'RECORD').toUpperCase() + ' ' + reference
+        : 'QUICKBOOKS MATCH REVIEW',
+        ok, ok ? 'All four fields match uniquely against QuickBooks ' + result.recordType + ' #' + reference + '.'
+          : (result.reason || 'The record needs manual review; no transfer is enabled.'),
+        reference, '');
+      return;
+    }
     if (latestInvoice) {
       if (!latestPurchaseOrder && quickBooksPoMatch) {
         const number = String(quickBooksPoMatch.poNumber || '—');
@@ -216,6 +235,7 @@
 
   document.addEventListener('conficel:document-cleared', () => {
     latestQuotation = null; latestPurchaseOrder = null; latestInvoice = null;
+    latestOtherDocument = null; quickBooksUniversalMatch = null;
     quickBooksReadyForPo = ''; quickBooksPoMatch = null; quickBooksPoSuggestions = null; quickBooksQuotationMatch = null; transferState = 'idle'; host.replaceChildren(); host.hidden = true;
   });
 
@@ -223,6 +243,8 @@
     const doc = event.detail?.document;
     const type = String(event.detail?.documentType || '').toLowerCase();
     if (!doc) return;
+    latestOtherDocument = doc;
+    quickBooksUniversalMatch = null;
     if (type.includes('quotation')) {
       latestQuotation = doc;
       latestPurchaseOrder = null;
@@ -238,6 +260,11 @@
     quickBooksPoMatch = null;
     quickBooksPoSuggestions = null;
     quickBooksQuotationMatch = null;
+    refresh();
+  });
+
+  document.addEventListener('conficel:quickbooks-four-field-match', event => {
+    quickBooksUniversalMatch = event.detail || null;
     refresh();
   });
 
