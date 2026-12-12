@@ -91,7 +91,8 @@
 
   function statusDot(ok) {
     const dot = document.createElement('span');
-    dot.className = 'document-match-dot ' + (ok ? 'is-match' : 'is-no-match');
+    dot.className = 'document-match-dot ' + (ok ? 'is-match' : 'is-review');
+    dot.style.background = ok ? '#16a34a' : '#d97706';
     dot.setAttribute('aria-hidden','true');
     return dot;
   }
@@ -100,7 +101,11 @@
     host.replaceChildren();
     host.hidden = false;
     const card = document.createElement('section');
-    card.className = 'document-match-card ' + (ok ? 'match-ok' : 'match-no');
+    card.className = 'document-match-card ' + (ok ? 'match-ok' : 'match-review');
+    if (!ok) {
+      card.style.borderColor = '#f0c36d';
+      card.style.background = '#fffbeb';
+    }
     const head = document.createElement('div');
     head.className = 'document-match-heading';
     head.append(statusDot(ok));
