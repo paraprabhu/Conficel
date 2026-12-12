@@ -8,14 +8,15 @@ async function keyFrom(secret){
 }
 async function decrypt(value,key){const all=b64(value);if(all.length<29)throw new Error("Invalid encrypted token.");return new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:all.slice(0,12)},key,all.slice(12)));}
 const clean=v=>String(v??"").trim();
-const norm=v=>clean(v).toLowerCase().replace(/&/g," and ").replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
+const norm=v=>clean(v).toLowerCase().replace(/&/g," and ").replace(/[^a-z0-9]+/g," ").trim().replace(/\\s+/g," ");
 const amount=v=>{const n=Number(String(v??"").replace(/[^0-9.-]/g,""));return Number.isFinite(n)&&n>=0?n:null;};
-function dateOnly(v){const s=clean(v);if(!s)return null;let m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return s.slice(0,10);m=s.match(/^(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})$/);if(m){const months={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};const mo=months[m[2].slice(0,3).toLowerCase()];if(mo)return m[3]+"-"+String(mo).padStart(2,"0")+"-"+String(Number(m[1])).padStart(2,"0");}return null;}
+function dateOnly(v){const s=clean(v);if(!s)return null;let m=s.match(/^(\\d{4})-(\\d{2})-(\\d{2})/);if(m)return s.slice(0,10);m=s.match(/^(\\d{1,2})\\s+([A-Za-z]{3,9})\\s+(\\d{4})$/);if(m){const months={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};const mo=months[m[2].slice(0,3).toLowerCase()];if(mo)return m[3]+"-"+String(mo).padStart(2,"0")+"-"+String(Number(m[1])).padStart(2,"0");}return null;}
 async function qbo(url,token,init={}){const r=await fetch(url,{...init,headers:{authorization:"Bearer "+token,accept:"application/json","content-type":"application/json",...(init.headers||{})}});return {r,p:await r.json().catch(()=>null)};}
+async function requestId(value){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))).slice(0,16)).map(b=>b.toString(16).padStart(2,"0")).join("");}
 export async function onRequestPost({request,env}){
  if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY||!env.SUPABASE_SERVICE_ROLE_KEY||!env.INTUIT_TOKEN_ENCRYPTION_KEY)return json({error:"QuickBooks Estimate creation is not configured."},503);
- const bearer=(request.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];if(!bearer)return json({error:"Sign in required."},401);
- const base=env.SUPABASE_URL.replace(/\/$/,"");
+ const bearer=(request.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];if(!bearer)return json({error:"Sign in required."},401);
+ const base=env.SUPABASE_URL.replace(/\\/$/,"");
  const auth=await fetch(base+"/auth/v1/user",{headers:{apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+bearer}});
  if(!auth.ok)return json({error:"Your ConfiCel session is invalid or expired."},401);
  const user=await auth.json();if(!user?.id)return json({error:"Could not identify the signed-in user."},401);
@@ -39,31 +40,63 @@ export async function onRequestPost({request,env}){
  const duplicate=await query("SELECT * FROM Estimate WHERE DocNumber = '"+esc(number)+"'");
  if(!duplicate.r.ok||duplicate.p?.Fault)return json({error:"Could not complete duplicate Estimate check. Nothing was created."},502);
  const existing=duplicate.p?.QueryResponse?.Estimate||[];if(existing.length)return json({error:"An Estimate with this quotation number already exists in QuickBooks. Creation blocked.",duplicate_id:String(existing[0].Id||"")},409);
+
+ // Resolve the customer: reuse a unique match, create it when absent, and stop on ambiguity.
  const customers=await query("SELECT * FROM Customer WHERE Active = true MAXRESULTS 1000");
  if(!customers.r.ok||customers.p?.Fault)return json({error:"Could not verify the buyer/customer in QuickBooks."},502);
  const customerRows=customers.p?.QueryResponse?.Customer||[];
  const matchedCustomers=customerRows.filter(c=>norm(c.DisplayName)===norm(customerName)||norm(c.CompanyName)===norm(customerName));
- if(matchedCustomers.length!==1)return json({error:matchedCustomers.length?"More than one QuickBooks customer matches this buyer. Select the correct customer before saving.":"Buyer/customer was not found as an exact QuickBooks customer. Create or select the customer first.",customer_candidates:matchedCustomers.slice(0,10).map(c=>({id:String(c.Id),name:c.DisplayName||c.CompanyName||""}))},409);
+ if(matchedCustomers.length>1)return json({error:"More than one QuickBooks customer matches this buyer. Select the correct customer before saving.",customer_candidates:matchedCustomers.slice(0,10).map(c=>({id:String(c.Id),name:c.DisplayName||c.CompanyName||""}))},409);
+ let customer=matchedCustomers[0]||null,customerCreated=false;
+ if(!customer){
+  const createdCustomer=await qbo(root+"/customer?requestid="+await requestId(user.id+"|"+realm+"|Customer|"+norm(customerName)),token,{method:"POST",body:JSON.stringify({DisplayName:customerName.slice(0,100),CompanyName:customerName.slice(0,100),Notes:"Created by ConfiCel while preparing quotation "+number+"."})});
+  customer=createdCustomer.p?.Customer;
+  if(!createdCustomer.r.ok||!customer)return json({error:"QuickBooks could not create the missing customer. No Estimate was created.",intuit_message:createdCustomer.p?.Fault?.Error?.[0]?.Message||null,intuit_detail:createdCustomer.p?.Fault?.Error?.[0]?.Detail||null},502);
+  customerCreated=true;
+ }
+
+ // Resolve existing products/services. Missing quotation lines become Service items,
+ // but only when a suitable income account can be identified without guessing.
  const items=await query("SELECT * FROM Item WHERE Active = true MAXRESULTS 1000");
- if(!items.r.ok||items.p?.Fault)return json({error:"Could not verify quotation items in QuickBooks."},502);
+ if(!items.r.ok||items.p?.Fault)return json({error:"Could not verify quotation items in QuickBooks.",customer_created:customerCreated},502);
  const itemRows=items.p?.QueryResponse?.Item||[];
- const qboLines=[];
+ const accounts=await query("SELECT * FROM Account WHERE AccountType = 'Income' AND Active = true MAXRESULTS 1000");
+ if(!accounts.r.ok||accounts.p?.Fault)return json({error:"Could not identify an income account for new QuickBooks service items.",customer_created:customerCreated},502);
+ const incomeAccounts=accounts.p?.QueryResponse?.Account||[];
+ const preferred=incomeAccounts.filter(a=>["SalesOfProductIncome","ServiceFeeIncome"].includes(a.AccountSubType));
+ let incomeAccount=null;
+ if(preferred.length===1)incomeAccount=preferred[0];
+ else if(preferred.length>1){
+  const named=preferred.filter(a=>/sales of product income|service income|services income/i.test(a.Name||""));
+  if(named.length===1)incomeAccount=named[0];
+ } else if(incomeAccounts.length===1)incomeAccount=incomeAccounts[0];
+ if(!incomeAccount&&lines.some(line=>!itemRows.some(item=>norm(item.Name)===norm(line.itemName||line.product||line.description)))){
+  return json({error:"QuickBooks has no unambiguous income account for new service items. Choose the income account in QuickBooks, then retry.",available_income_accounts:incomeAccounts.map(a=>({id:String(a.Id),name:a.Name,sub_type:a.AccountSubType})),customer_created:customerCreated,customer_id:String(customer.Id)},409);
+ }
+ const qboLines=[],createdItems=[];
  for(const line of lines){
   const description=clean(line.description||line.itemName||line.product);
+  const itemName=clean(line.itemName||line.product||description);
   const qty=amount(line.quantity),rate=amount(line.unitRate??line.unitPrice??line.rate);
-  if(!description||qty===null||qty<=0||rate===null)return json({error:"Each quotation line needs a description, positive quantity and non-negative unit rate."},400);
-  const candidates=itemRows.filter(item=>norm(item.Name)===norm(line.itemName||line.product||description));
-  if(candidates.length!==1)return json({error:candidates.length?"A quotation item matches multiple QuickBooks products. Select the correct item.":"A quotation line has no exact QuickBooks Item match. Create/select the item before saving.",unmatched_item:description,quickbooks_item_candidates:candidates.slice(0,10).map(i=>({id:String(i.Id),name:i.Name}))},409);
-  const item=candidates[0],detail=item.Type==="Service"?"SalesItemLineDetail":"SalesItemLineDetail";
-  qboLines.push({Amount:Number((qty*rate).toFixed(2)),Description:description.slice(0,4000),DetailType:detail,SalesItemLineDetail:{ItemRef:{value:String(item.Id)},Qty:qty,UnitPrice:rate}});
+  if(!description||!itemName||qty===null||qty<=0||rate===null)return json({error:"Each quotation line needs a description, positive quantity and non-negative unit rate.",customer_created:customerCreated,customer_id:String(customer.Id),items_created:createdItems},400);
+  let candidates=itemRows.filter(item=>norm(item.Name)===norm(itemName));
+  if(candidates.length>1)return json({error:"A quotation item matches multiple QuickBooks products. Resolve the duplicate item names before saving.",item_candidates:candidates.slice(0,10).map(i=>({id:String(i.Id),name:i.Name})),customer_created:customerCreated,customer_id:String(customer.Id),items_created:createdItems},409);
+  let item=candidates[0]||null;
+  if(!item){
+   const createdItem=await qbo(root+"/item?requestid="+await requestId(user.id+"|"+realm+"|Item|"+norm(itemName)),token,{method:"POST",body:JSON.stringify({Name:itemName.slice(0,100),Type:"Service",IncomeAccountRef:{value:String(incomeAccount.Id)},Description:description.slice(0,4000),Active:true})});
+   item=createdItem.p?.Item;
+   if(!createdItem.r.ok||!item)return json({error:"QuickBooks could not create the missing service item. No Estimate was created.",unmatched_item:itemName,intuit_message:createdItem.p?.Fault?.Error?.[0]?.Message||null,intuit_detail:createdItem.p?.Fault?.Error?.[0]?.Detail||null,customer_created:customerCreated,customer_id:String(customer.Id),items_created:createdItems},502);
+   createdItems.push({id:String(item.Id),name:item.Name});
+   itemRows.push(item);
+  }
+  qboLines.push({Amount:Number((qty*rate).toFixed(2)),Description:description.slice(0,4000),DetailType:"SalesItemLineDetail",SalesItemLineDetail:{ItemRef:{value:String(item.Id)},Qty:qty,UnitPrice:rate}});
  }
  const total=qboLines.reduce((sum,line)=>sum+line.Amount,0);
  const supplied=amount(doc.grandTotal??doc.quotationTotal??doc.total);
- if(supplied!==null&&Math.abs(supplied-total)>0.02)return json({error:"Quotation line total does not equal the extracted grand total. Review the tax, discount or charges before creating the Estimate.",line_total:total,extracted_total:supplied},409);
- const estimate={CustomerRef:{value:String(matchedCustomers[0].Id)},DocNumber:number,Line:qboLines,PrivateNote:"Created from ConfiCel reviewed quotation "+number+" in QuickBooks Sandbox."};
+ if(supplied!==null&&Math.abs(supplied-total)>0.02)return json({error:"Quotation line total does not equal the extracted grand total. Review the tax, discount or charges before creating the Estimate.",line_total:total,extracted_total:supplied,customer_created:customerCreated,customer_id:String(customer.Id),items_created:createdItems},409);
+ const estimate={CustomerRef:{value:String(customer.Id)},DocNumber:number,Line:qboLines,PrivateNote:"Created from ConfiCel reviewed quotation "+number+" in QuickBooks Sandbox."};
  const txnDate=dateOnly(doc.documentDate||doc.quotationDate||doc.date);if(txnDate)estimate.TxnDate=txnDate;
- const requestId=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(user.id+"|"+realm+"|Estimate|"+number))).slice(0,16)).map(b=>b.toString(16).padStart(2,"0")).join("");
- const created=await qbo(root+"/estimate?requestid="+requestId,token,{method:"POST",body:JSON.stringify(estimate)});
- const result=created.p?.Estimate;if(!created.r.ok||!result){const fault=created.p?.Fault?.Error?.[0];return json({error:"QuickBooks did not confirm Estimate creation.",intuit_code:fault?.code||null,intuit_message:fault?.Message||null,intuit_detail:fault?.Detail||null},502);}
- return json({ok:true,estimate:{id:String(result.Id),document_number:String(result.DocNumber||number),total:Number(result.TotalAmt||0),customer:result.CustomerRef?.name||matchedCustomers[0].DisplayName||customerName},message:"Estimate created successfully in QuickBooks Sandbox. No invoice, payment or other transaction was created."});
+ const created=await qbo(root+"/estimate?requestid="+await requestId(user.id+"|"+realm+"|Estimate|"+number),token,{method:"POST",body:JSON.stringify(estimate)});
+ const result=created.p?.Estimate;if(!created.r.ok||!result){const fault=created.p?.Fault?.Error?.[0];return json({error:"QuickBooks did not confirm Estimate creation.",intuit_code:fault?.code||null,intuit_message:fault?.Message||null,intuit_detail:fault?.Detail||null,customer_created:customerCreated,customer_id:String(customer.Id),items_created:createdItems},502);}
+ return json({ok:true,estimate:{id:String(result.Id),document_number:String(result.DocNumber||number),total:Number(result.TotalAmt||0),customer:result.CustomerRef?.name||customer.DisplayName||customerName},created_records:{customer:customerCreated?{id:String(customer.Id),name:customer.DisplayName||customerName}:null,items:createdItems},message:"Estimate created successfully in QuickBooks Sandbox. Existing customer/items were reused; missing customer/service items were created only when unambiguous. No invoice, payment or other transaction was created."});
 }
