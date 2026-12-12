@@ -886,6 +886,85 @@
       }
       if (!response.ok || !Array.isArray(result.records)) throw new Error(result.error || 'Could not search QuickBooks company records.');
       universalSearchComplete = result.complete === true && !(result.errors || []).length;
+
+      // Shared four-field matcher: searches every returned QuickBooks category.
+      // It never reads or compares line items.
+      const normFour = value => String(value ?? '').toLowerCase()
+        .replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');
+      const pickFour = (obj, keys) => {
+        for (const key of keys) {
+          const value = obj?.[key];
+          if (value !== undefined && value !== null && String(value).trim() !== '') return value;
+        }
+        return '';
+      };
+      const docTypeFour = String(documentData._conficelDocumentType || documentData.documentType ||
+        documentData.documentSubtype || documentData.subtype || '').toLowerCase();
+      const relatedRefs = Array.isArray(documentData.relatedDocumentReferences) ? documentData.relatedDocumentReferences : [];
+      const referenceKeys = docTypeFour.includes('purchase order') || docTypeFour === 'po'
+        ? ['quoteReference','quotationReference','referenceQuotation','customerQuotationReference','relatedQuotationNumber','quotationNumber','quoteNumber','quotationNo','quoteNo']
+        : docTypeFour.includes('invoice')
+          ? ['purchaseOrderNumber','poNumber','poReference','customerPO','orderNumber','relatedDocumentNumber']
+          : ['relatedDocumentNumber','referenceNumber','reference','documentReference','quoteReference','quotationReference','purchaseOrderNumber','poNumber','poReference','customerPO','invoiceReference','invoiceNumber','quotationNumber','quoteNumber','documentNumber'];
+      const labelledRef = relatedRefs.find(ref => {
+        const label = String(ref.documentType || ref.label || '').toLowerCase();
+        return String(ref.value || '').trim() && (
+          (docTypeFour.includes('purchase order') && /quotation|quote|estimate/.test(label)) ||
+          (docTypeFour.includes('invoice') && /purchase order|\\bpo\\b/.test(label)) ||
+          (!docTypeFour.includes('purchase order') && !docTypeFour.includes('invoice'))
+        );
+      });
+      const docReference = String(labelledRef?.value || pickFour(documentData, referenceKeys) || '').trim();
+      const partyRole = docTypeFour.includes('purchase order') || docTypeFour === 'po'
+        ? 'customer'
+        : docTypeFour.includes('invoice') || docTypeFour.includes('goods receipt') || docTypeFour.includes('grn')
+          ? 'supplier'
+          : docTypeFour.includes('quotation') || docTypeFour.includes('estimate')
+            ? 'customer'
+            : String(pickFour(documentData,['partyRole','supplierOrCustomerRole','entityRole']) || '').toLowerCase();
+      const partyName = String(pickFour(documentData, partyRole === 'customer'
+        ? ['buyerCustomer','buyerCustomerName','customerName','buyerName','buyer','customer','billToName','customerDisplayName']
+        : partyRole === 'supplier'
+          ? ['supplier','supplierName','vendor','vendorName','sellerName','partyName']
+          : ['partyName','supplier','supplierName','vendor','vendorName','buyerCustomer','buyerCustomerName','customerName','buyerName','customer']) || '').trim();
+      let docTotal = amountValue(pickFour(documentData,['grandTotal','documentTotal','orderTotal','invoiceTotal','quotationTotal','quotedTotal','totalAmount','totalDue','amountDue','taxInclusiveTotal','total']));
+      if (docTotal === null) {
+        const subtotal = amountValue(pickFour(documentData,['subtotal','subTotal','netAmount']));
+        const tax = amountValue(pickFour(documentData,['taxDue','totalTax','taxAmount','salesTax']));
+        if (subtotal !== null && tax !== null) docTotal = subtotal + tax;
+      }
+      const docDate = normalizeMatchDate(pickFour(documentData,['invoiceDate','orderDate','purchaseOrderDate','quotationDate','documentDate','date','transactionDate']));
+      const fieldsPresent = !!partyName && !!docDate && !!docReference && docTotal !== null;
+      const allCandidates = (result.records || []).map(record => {
+        const partyMatches = !!partyName && normFour(record.partyName) === normFour(partyName) &&
+          (!partyRole || !record.partyRole || record.partyRole === partyRole);
+        const dateMatches = !!docDate && !!normalizeMatchDate(record.transactionDate) &&
+          docDate === normalizeMatchDate(record.transactionDate);
+        const referenceMatches = !!docReference && normFour(record.documentNumber) === normFour(docReference);
+        const amountMatches = docTotal !== null && record.total !== null &&
+          Math.abs(docTotal - Number(record.total)) <= 0.01;
+        return {record,partyMatches,dateMatches,referenceMatches,amountMatches};
+      }).filter(item => item.partyMatches && item.dateMatches && item.referenceMatches && item.amountMatches);
+      const uniqueMatch = fieldsPresent && universalSearchComplete && allCandidates.length === 1 ? allCandidates[0] : null;
+      const matchReason = !universalSearchComplete
+        ? 'QuickBooks company search is incomplete; confirmation is withheld.'
+        : !fieldsPresent
+          ? 'One or more required extracted fields are missing: party, document date, reference or total amount.'
+          : allCandidates.length > 1
+            ? 'Multiple QuickBooks records match all four fields; manual review is required.'
+            : uniqueMatch
+              ? 'All four fields match one unique QuickBooks record.'
+              : 'No unique QuickBooks record matches all four fields.';
+      document.dispatchEvent(new CustomEvent('conficel:quickbooks-four-field-match', {detail:{
+        matched:!!uniqueMatch, unique:allCandidates.length === 1,
+        recordType:uniqueMatch?.record.entityType || '',
+        recordNumber:uniqueMatch?.record.documentNumber || '',
+        recordId:uniqueMatch?.record.externalId || '',
+        partyMatches:!!uniqueMatch, dateMatches:!!uniqueMatch,
+        referenceMatches:!!uniqueMatch, amountMatches:!!uniqueMatch,
+        searchComplete:universalSearchComplete, candidateCount:allCandidates.length,
+        documentType:docTypeFour, reason:matchReason
+      }}));
       const companyPoCount = mergeCompanySearchPurchaseOrders(result.records);
       if (companyPoCount && latestInvoice) renderInvoiceMatches(latestInvoice);
 
