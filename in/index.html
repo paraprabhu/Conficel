@@ -145,7 +145,7 @@
               <img src="../assets/cheque-hero.webp" alt="Cheque leaf payable to Robert G S for ₹1,850.25" width="560" height="242" loading="lazy">
               <p>Upload a cheque image or PDF below to begin reviewing its details.</p>
             </div>
-            <div class="upload-zone-shell"><div class="upload-zone-topline"><span class="upload-zone-kicker">UPLOAD YOUR FILE</span><span class="upload-zone-secure">⌑ Secure upload</span></div><div class="drop-zone" id="drop-zone"><span class="upload-symbol">↑</span><strong>Choose a file or drop it here</strong><span>PDF, JPG, PNG or WEBP · max 10 MB for this preview</span><button class="button button-outline browse-button" id="browse-files-button" type="button">Browse files</button></div><input id="file-input" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp" hidden></div>
+            <div class="upload-zone-shell"><div class="upload-zone-topline"><span class="upload-zone-kicker">UPLOAD YOUR FILE</span><span class="upload-zone-secure">⌑ Secure upload</span></div><label class="drop-zone" id="drop-zone" for="file-input"><span class="upload-symbol">↑</span><strong>Choose a file or drop it here</strong><span>PDF, JPG, PNG or WEBP · max 10 MB for this preview</span><span class="button button-outline browse-button">Browse files</span><input id="file-input" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp"></label></div>
             <div class="selected-file" id="selected-file" hidden><span class="file-icon">FILE</span><span class="selected-file-name" id="selected-file-name"></span><button id="remove-file" class="icon-button" aria-label="Remove file">×</button></div>
             <div class="extraction-progress" id="extraction-progress" hidden data-state="active" role="status" aria-live="polite">
               <div class="extraction-progress-heading"><span id="extraction-progress-label">Preparing your document…</span><strong id="extraction-progress-value">0%</strong></div>
@@ -388,7 +388,7 @@
   <script src="../quickbooks.js?v=20261209-syntax-fix"></script>
   <script src="../document-matching.js?v=20261206-3"></script>
   <script src="../transfer-settings.js?v=20261205-1"></script>
-  <script src="../app.js?v=file-picker-button-explicit-3"></script>
+  <script src="../app.js?v=upload-control-restored-4"></script>
   <script src="../accounting-card-actions.js?v=20261206-1"></script>
 <script>if(window.lucide){window.lucide.createIcons();}</script>
 </body>
