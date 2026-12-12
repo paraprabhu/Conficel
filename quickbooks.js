@@ -1377,9 +1377,19 @@
           result = await response.json().catch(() => ({}));
         }
         if (!response.ok || !result.ok || !result.estimate) {
-          const candidates = Array.isArray(result.customer_candidates) ? ' Matching customers: ' + result.customer_candidates.map(x=>x.name+' (ID '+x.id+')').join(', ') : '';
-          const items = Array.isArray(result.quickbooks_item_candidates) ? ' Matching items: ' + result.quickbooks_item_candidates.map(x=>x.name+' (ID '+x.id+')').join(', ') : '';
-          throw new Error((result.error || 'QuickBooks did not confirm Estimate creation.') + candidates + items);
+          const diagnostics = [
+            result.error || result.message || 'QuickBooks did not confirm Estimate creation.',
+            result.intuit_code ? 'Intuit code: ' + result.intuit_code : '',
+            result.intuit_message ? 'Intuit message: ' + result.intuit_message : '',
+            result.intuit_detail ? 'Intuit detail: ' + result.intuit_detail : '',
+            Array.isArray(result.customer_candidates) ? 'Matching customers: ' + result.customer_candidates.map(x=>x.name+' (ID '+x.id+')').join(', ') : '',
+            Array.isArray(result.item_candidates) ? 'Matching items: ' + result.item_candidates.map(x=>x.name+' (ID '+x.id+')').join(', ') : '',
+            Array.isArray(result.quickbooks_item_candidates) ? 'Matching QuickBooks items: ' + result.quickbooks_item_candidates.map(x=>x.name+' (ID '+x.id+')').join(', ') : '',
+            result.customer_created ? 'Customer was already created in QuickBooks (ID ' + (result.customer_id || '') + ').' : '',
+            Array.isArray(result.items_created) && result.items_created.length ? 'Items already created: ' + result.items_created.map(x=>x.name+' (ID '+x.id+')').join(', ') : '',
+            result.code === 'refresh_required' ? 'The QuickBooks connection needs a token refresh.' : ''
+          ].filter(Boolean);
+          throw new Error(diagnostics.join(' · '));
         }
         action.textContent = 'ESTIMATE ADDED · #' + result.estimate.document_number;
         action.style.background = '#15803d';
