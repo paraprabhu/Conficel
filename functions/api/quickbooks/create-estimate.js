@@ -44,7 +44,7 @@ export async function onRequestPost({request,env}){
 
  // Resolve the customer across active and inactive QuickBooks customer records.
  // QuickBooks DisplayName uniqueness also means we must not blindly create a new name.
- const customers=await query("SELECT * FROM Customer MAXRESULTS 1000");
+ const customers=await query("SELECT * FROM Customer WHERE Active IN (true, false) MAXRESULTS 1000");
  if(!customers.r.ok||customers.p?.Fault)return json({error:"Could not verify the buyer/customer in QuickBooks."},502);
  const customerRows=customers.p?.QueryResponse?.Customer||[];
  const matchedCustomers=customerRows.filter(c=>norm(c.DisplayName)===norm(customerName)||norm(c.CompanyName)===norm(customerName));
