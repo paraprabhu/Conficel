@@ -33,10 +33,20 @@
     if (quotationRef) return String(quotationRef.value).trim();
     return first(doc, ['quoteReference','quotationReference','referenceQuotation','customerQuotationReference']);
   };
-  const lines = doc => Array.isArray(doc?.lineItems) ? doc.lineItems : [];
+  const documentDate = doc => {
+    const value = first(doc, ['invoiceDate','purchaseOrderDate','orderDate','quotationDate','documentDate','date','txn_date','transactionDate']);
+    if (!value) return '';
+    const text = String(value).trim();
+    const iso = text.match(/^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})/);
+    if (iso) return iso[1] + '-' + iso[2].padStart(2,'0') + '-' + iso[3].padStart(2,'0');
+    const parsed = new Date(text);
+    return Number.isNaN(parsed.getTime()) ? '' : parsed.getFullYear() + '-' + String(parsed.getMonth()+1).padStart(2,'0') + '-' + String(parsed.getDate()).padStart(2,'0');
+  };
 
-  function compareLines(source, target, allowPartial) {
-    const a = lines(source), b = lines(target);
+  function compareLines() {
+    return {ok:true, reason:'Line items are not part of matching'};
+    /* Legacy comparison retained below but is no longer used. */
+    const a = [], b = [];
     if (!a.length || !b.length) return {ok:false, reason:'Line-item details are missing'};
     let checked = 0;
     for (const line of a) {
@@ -72,7 +82,8 @@
     if (poTotal === null || quoteTotal === null || Math.abs(poTotal - quoteTotal) > 0.02) {
       return {ok:false, reason:'PO and quotation amounts do not match'};
     }
-    return compareLines(po, quotation, false);
+    const datesMatch = !!documentDate(po) && !!documentDate(quotation) && documentDate(po) === documentDate(quotation);
+    return datesMatch ? compareLines() : {ok:false, reason:'Document dates differ or are missing'};
   }
 
   function compareInvoiceToPo(invoice, po) {
@@ -87,7 +98,8 @@
     if (invoiceTotal === null || poTotal === null || Math.abs(invoiceTotal - poTotal) > 0.02) {
       return {ok:false, reason:'Invoice and PO amounts do not match'};
     }
-    return compareLines(invoice, po, true);
+    const datesMatch = !!documentDate(invoice) && !!documentDate(po) && documentDate(invoice) === documentDate(po);
+    return datesMatch ? compareLines() : {ok:false, reason:'Document dates differ or are missing'};
   }
 
   function statusDot(ok) {
@@ -175,10 +187,11 @@
         const checksPassed = quickBooksPoMatch.referenceConfirmed === true &&
           quickBooksPoMatch.amountMatches === true &&
           quickBooksPoMatch.vendorMatches === true &&
+          quickBooksPoMatch.dateMatches === true &&
           quickBooksPoMatch.lineItemsMatch === true;
         const ok = quickBooksPoMatch.matched === true && checksPassed;
         render(ok ? 'MATCH CONFIRMED · INVOICE AGAINST PO ' + number : 'MATCH REVIEW REQUIRED',
-          ok, ok ? 'Company-wide QuickBooks candidate and detailed PO checks agree: PO reference, invoice amount, vendor identity and line items passed. ' + (quickBooksPoMatch.reason || '') : (quickBooksPoMatch.reason || 'The QuickBooks candidate needs review; no accounting transfer is enabled.'),
+          ok, ok ? 'Company-wide QuickBooks candidate and four checks agree: party identity, document date, reference and total amount passed. ' + (quickBooksPoMatch.reason || '') : (quickBooksPoMatch.reason || 'The QuickBooks candidate needs review; no accounting transfer is enabled.'),
           number, 'invoice');
         return;
       }
@@ -189,7 +202,7 @@
         } else {
           // Company-wide QuickBooks search may still be running. Do not show a
           // negative/red result while the authoritative candidate search is pending.
-          render('CHECKING QUICKBOOKS MATCH', false, 'Line-item results below are preliminary. Waiting for the company-wide QuickBooks search to confirm PO reference, invoice total and vendor. The transfer button appears only after all required checks pass.', '', 'invoice');
+          render('CHECKING QUICKBOOKS MATCH', false, 'Waiting for the company-wide QuickBooks search to confirm party identity, document date, reference and total amount. The transfer button appears only after all required checks pass.', '', 'invoice');
         }
         return;
       }
@@ -203,9 +216,9 @@
     if (latestPurchaseOrder) {
       if (quickBooksQuotationMatch) {
         const result = quickBooksQuotationMatch;
-        const ok = result.matched === true && result.referenceMatches === true && result.buyerMatches === true && result.amountMatches === true && result.lineItemsMatch === true;
+        const ok = result.matched === true && result.referenceMatches === true && result.buyerMatches === true && result.dateMatches === true && result.amountMatches === true;
         render(ok ? 'MATCH CONFIRMED · PURCHASE ORDER AGAINST ESTIMATE ' + result.quotationNumber : 'PURCHASE ORDER MATCH REVIEW',
-          ok, ok ? 'QuickBooks Estimate reference, buyer, total and all line items, quantities and unit prices match. ' + result.reason : (result.reason || 'The QuickBooks Estimate candidate needs review; no accounting action is enabled.'),
+          ok, ok ? 'QuickBooks Estimate party, date, reference and total amount match. ' + result.reason : (result.reason || 'The QuickBooks Estimate candidate needs review; no accounting action is enabled.'),
           result.quotationNumber || '', 'po');
         return;
       }
@@ -216,7 +229,7 @@
       const result = comparePoToQuotation(latestPurchaseOrder, latestQuotation);
       const number = quoteNumber(latestQuotation) || '—';
       render(result.ok ? 'PO MATCHED AGAINST QUOTATION ' + number : 'NO CONFIRMED QUOTATION MATCH',
-        result.ok, result.ok ? 'Quotation reference, supplier, line descriptions, quantities and unit prices checked · ' + result.reason : result.reason,
+        result.ok, result.ok ? 'Quotation reference, party, date and total amount checked · ' + result.reason : result.reason,
         number, 'po');
       return;
     }
