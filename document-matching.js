@@ -254,6 +254,10 @@
       latestInvoice = null;
     } else if (type === 'invoice' || type.includes('tax-invoice')) {
       latestInvoice = doc;
+    } else {
+      latestQuotation = null;
+      latestPurchaseOrder = null;
+      latestInvoice = null;
     }
     transferState = 'idle';
     quickBooksReadyForPo = '';
