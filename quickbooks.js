@@ -645,8 +645,17 @@
       const tax = amountValue(invoice.taxDue ?? 0);
       const poSupplierMatch = supplierNameMatches(po.vendor_name) ||
         !!(chosen && po.vendor_id && po.vendor_id === chosen.vendor.id);
+      const normalizedInvoiceReference = normalizeMatchText(invoicePoNumber);
+      const normalizedPoReference = normalizeMatchText(po.doc_number || po.id);
+      // Accept an exact PO reference or a clearly delimited PO number embedded
+      // in a longer extracted reference (for example NL-SBX-1004-001 -> PO 1004).
+      // Do not use loose substring matching: PO 1004 must not match PO 10040.
+      const escapedPoReference = String(po.doc_number || po.id || '').replace(/[.*+?^${}()|[\]\\]/g, '\\      const referenceMatches = !invoicePoNumber ||
+        normalizeMatchText(invoicePoNumber) === normalizeMatchText(po.doc_number || po.id);');
+      const embeddedPoReference = !!(invoicePoNumber && escapedPoReference &&
+        new RegExp('(^|[^A-Z0-9])' + escapedPoReference + '([^A-Z0-9]|$)', 'i').test(String(invoicePoNumber)));
       const referenceMatches = !invoicePoNumber ||
-        normalizeMatchText(invoicePoNumber) === normalizeMatchText(po.doc_number || po.id);
+        normalizedInvoiceReference === normalizedPoReference || embeddedPoReference;
       const amountMatches = total !== null && Math.abs(total - Number(po.total_amount)) <= 0.02;
       const vendorMatches = poSupplierMatch || (!!chosen && ((!!po.vendor_id && po.vendor_id === chosen.vendor.id) || normalizeMatchText(po.vendor_name) === normalizeMatchText(chosen.vendor.display_name)));
       const lineItemsMatch = !!(result && result.passed > 0 && result.exceptions === 0);
