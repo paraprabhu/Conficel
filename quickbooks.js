@@ -45,6 +45,20 @@
     status.classList.toggle('error', isError);
   };
 
+  // A document reset clears only document-specific matching and transfer state.
+  // Keep the connected company snapshot available for the next uploaded document.
+  document.addEventListener('conficel:document-cleared', () => {
+    latestInvoice = null;
+    queuedUniversalDocument = null;
+    universalSearchComplete = false;
+    quickbooksCreateBillPoNumber = '';
+    if (quickbooksCreateBillAction) {
+      quickbooksCreateBillAction.hidden = true;
+      quickbooksCreateBillAction.disabled = true;
+    }
+    document.dispatchEvent(new CustomEvent('conficel:quickbooks-transfer-not-ready'));
+  });
+
   // QuickBooks records are held in memory only. Clear every user-specific value
   // whenever the authenticated ConfiCel user changes or signs out.
   let activeUserId = null;
