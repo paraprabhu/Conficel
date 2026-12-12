@@ -890,7 +890,7 @@
       // Shared four-field matcher: searches every returned QuickBooks category.
       // It never reads or compares line items.
       const normFour = value => String(value ?? '').toLowerCase()
-        .replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');
+        .replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
       const pickFour = (obj, keys) => {
         for (const key of keys) {
           const value = obj?.[key];
@@ -1089,7 +1089,7 @@
         : amountValue(documentData.documentTotal ?? documentData.orderTotal ??
           documentData.invoiceTotal ?? documentData.grandTotal ?? documentData.total);
       const normCandidateParty = value => String(value ?? '').toLowerCase()
-        .replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');
+        .replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
       const candidates = (result.records || []).map(record => {
         const number = String(record.documentNumber || '').toLowerCase().replace(/[^a-z0-9]+/g,'');
         const exactReference = !!reference && number === reference;
