@@ -393,15 +393,30 @@
       return {passed:0, exceptions:1};
     }
 
+    // Normalise QuickBooks PO descriptions once per comparison, not once per
+    // invoice-line scan. This removes repeated string work from the hot path.
+    const indexedPoLines = poLines.map(poLine => ({
+      line:poLine,
+      name:normalizeMatchText(poLine.item_name || poLine.description || '')
+    })).filter(item => item.name);
+    const exactPoLineNames = new Map();
+    indexedPoLines.forEach(item => {
+      const bucket = exactPoLineNames.get(item.name) || [];
+      bucket.push(item.line);
+      exactPoLineNames.set(item.name, bucket);
+    });
+
     let passed = 0;
     let exceptions = 0;
     invoiceLines.forEach((line, index) => {
       const description = normalizeMatchText(line.description || line.itemName || line.product || '');
-      const candidates = poLines.map(poLine => ({
-        line:poLine,
-        name:normalizeMatchText(poLine.item_name || poLine.description || '')
-      })).filter(item => description && item.name && (description === item.name || description.includes(item.name) || item.name.includes(description)));
-      const candidate = candidates.length === 1 ? candidates[0].line : null;
+      let candidates = description ? (exactPoLineNames.get(description) || []) : [];
+      if (!candidates.length && description) {
+        candidates = indexedPoLines.filter(item =>
+          description.includes(item.name) || item.name.includes(description)
+        ).map(item => item.line);
+      }
+      const candidate = candidates.length === 1 ? candidates[0] : null;
       const checks = [];
       if (!candidate) {
         checks.push(candidates.length > 1 ? 'ambiguous PO item' : 'no confident PO item match');
@@ -558,17 +573,21 @@
     }
 
     const target = normalizeMatchText(supplierName);
-    const nameTokens = value => normalizeMatchText(value).split(' ').filter(token => token.length > 1);
+    const targetTokens = new Set(target.split(' ').filter(token => token.length > 1));
+    const vendorCandidates = vendorRecords.map(vendor => ({
+      vendor,
+      name:normalizeMatchText(vendor.display_name)
+    }));
     const supplierNameMatches = value => {
       const candidate = normalizeMatchText(value);
       if (!candidate) return false;
       if (candidate === target || candidate.includes(target) || target.includes(candidate)) return true;
-      const a = new Set(nameTokens(target)), b = new Set(nameTokens(candidate));
-      const overlap = [...a].filter(token => b.has(token)).length;
-      return overlap > 0 && overlap / Math.max(1, Math.min(a.size,b.size)) >= 0.75;
+      const candidateTokens = candidate.split(' ').filter(token => token.length > 1);
+      let overlap = 0;
+      for (const token of candidateTokens) if (targetTokens.has(token)) overlap++;
+      return overlap > 0 && overlap / Math.max(1, Math.min(targetTokens.size,candidateTokens.length)) >= 0.75;
     };
-    const matches = vendorRecords.map(vendor => ({vendor, name:normalizeMatchText(vendor.display_name)}))
-      .filter(item => supplierNameMatches(item.vendor.display_name));
+    const matches = vendorCandidates.filter(item => supplierNameMatches(item.name));
     const exact = matches.filter(item => item.name === target);
     const chosen = exact.length === 1 ? exact[0] : matches.length === 1 ? matches[0] : null;
 
