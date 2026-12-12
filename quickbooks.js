@@ -1024,6 +1024,19 @@
     setStatus('QuickBooks sandbox connected successfully.');
     history.replaceState(null, '', window.location.pathname);
   }
+  document.addEventListener('conficel:document-selected', event => {
+    const mode = String(event.detail?.mode || '').toLowerCase();
+    if (mode === 'cheque') return;
+    // Begin the connected-company refresh as soon as a supported document is selected.
+    // Extraction runs independently; once fields are ready, the existing matcher uses
+    // the refreshed supplier, PO and bill records. No accounting entry is created here.
+    if (activeRealmId) {
+      autoLoadQuickBooksRecords(activeRealmId, true);
+    } else {
+      refreshStatus();
+    }
+  });
+
   document.addEventListener('conficel:document-extracted', event => {
     latestExtractedDocument = event.detail?.document || null;
     const type = String(event.detail?.documentType || '').toLowerCase();
