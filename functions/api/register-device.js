@@ -25,7 +25,7 @@ export async function onRequestPost({request, env}) {
   if (!userResponse.ok) return json({error:'Your session has expired. Please sign in again.'},401);
   const user = await userResponse.json();
   if (!user?.id || !user.email_confirmed_at) return json({error:'Verify your email before securing this device.'},403);
-  if ((user.email || '').trim().toLowerCase() === 'noreply@conficel.com') return json({allowed:true,admin:true});
+  if ((user.email || '').trim().toLowerCase() === 'info@conficel.com') return json({allowed:true,admin:true});
   // The owner-designated laptop may be shared across test accounts.
   // Namespace its device hash by account so each account retains its own 20-token allowance.
   const adminDevice = typeof env.CONFICEL_ADMIN_DEVICE_ID === 'string'
