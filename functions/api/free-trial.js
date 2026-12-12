@@ -48,8 +48,8 @@ export async function onRequestPost({request, env}) {
   if (!user?.id || !user.email_confirmed_at) return json({error:'Verify your email before using the free allowance.'},403);
 
   // Admin account is verified server-side and is exempt from customer device, IP and trial-token limits.
-  if ((user.email || '').trim().toLowerCase() === 'noreply@conficel.com') {
-    const permit = await signPermit({jti:crypto.randomUUID(),userId:user.id,userEmail:'noreply@conficel.com',admin:true,fileSha256,mode,pageCount,exp:Date.now()+10*60*1000},env.TRIAL_HASH_SECRET);
+  if ((user.email || '').trim().toLowerCase() === 'info@conficel.com') {
+    const permit = await signPermit({jti:crypto.randomUUID(),userId:user.id,userEmail:'info@conficel.com',admin:true,fileSha256,mode,pageCount,exp:Date.now()+10*60*1000},env.TRIAL_HASH_SECRET);
     return json({allowed:true,admin:true,tokens_remaining:null,tokens_consumed:0,permit});
   }
   // Device registration and Cloudflare verification happen once after sign-in.
