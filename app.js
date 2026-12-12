@@ -554,22 +554,22 @@
     const money = value => {
       if (!present(value)) return null;
       const raw = String(value).trim();
-      const negative = /^\\(.*\\)$/.test(raw) || /^-/.test(raw);
+      const negative = /^\(.*\)$/.test(raw) || /^-/.test(raw);
       const parsed = Number(raw.replace(/[(),]/g, '').replace(/[^0-9.]/g, ''));
       return Number.isFinite(parsed) ? (negative ? -parsed : parsed) : null;
     };
-    const labelTotal = /^(?:grand\\s*total|order\\s*total|po\\s*total|invoice\\s*total|total\\s*due|amount\\s*payable|net\\s*payable|total\\s*amount|total)$/i;
+    const labelTotal = /^(?:grand\s*total|order\s*total|po\s*total|invoice\s*total|total\s*due|amount\s*payable|net\s*payable|total\s*amount|total)$/i;
     const rows = [
       ...(Array.isArray(doc.amountSummaryRows) ? doc.amountSummaryRows : []),
       ...(Array.isArray(doc.documentFields) ? doc.documentFields : [])
     ];
-    let explicit = rows.find(row => labelTotal.test(String(row.label || '').trim()) && present(row.amount ?? row.value));
-    let total = explicit ? (row => String(row.amount ?? row.value).trim())(explicit) : '';
+    const explicit = rows.find(row => labelTotal.test(String(row.label || '').trim()) && present(row.amount ?? row.value));
+    let total = explicit ? String(explicit.amount ?? explicit.value).trim() : '';
     let source = explicit ? 'extracted' : '';
     let sourceLabel = explicit ? String(explicit.label || 'Grand Total') : '';
     if (!present(total)) {
       const raw = String(doc.rawText || '');
-      const match = raw.match(/(?:GRAND\\s*TOTAL|ORDER\\s*TOTAL|PO\\s*TOTAL|INVOICE\\s*TOTAL|TOTAL\\s*DUE|AMOUNT\\s*PAYABLE|NET\\s*PAYABLE|TOTAL\\s*AMOUNT)\\s*[:：]?\\s*(?:USD|US\\s*DOLLARS?|\\$|INR|₹|EUR|€|GBP|£)?\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)/i);
+      const match = raw.match(/(?:GRAND\s*TOTAL|ORDER\s*TOTAL|PO\s*TOTAL|INVOICE\s*TOTAL|TOTAL\s*DUE|AMOUNT\s*PAYABLE|NET\s*PAYABLE|TOTAL\s*AMOUNT)\s*[:：]?\s*(?:USD|US\s*DOLLARS?|\$|INR|₹|EUR|€|GBP|£)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i);
       if (match) { total = match[1].replace(/,/g, ''); source = 'extracted'; sourceLabel = match[0].split(/[0-9]/)[0].trim() || 'Printed total'; }
     }
     if (!present(total)) {
@@ -590,7 +590,7 @@
     doc.grandTotalLabel = sourceLabel || (source === 'calculated' ? 'Calculated Grand Total' : 'Grand Total');
     doc.documentTotal = present(doc.documentTotal) ? doc.documentTotal : total;
     const type = String(doc.documentType || '').toLowerCase();
-    if (/purchase\\s*order/.test(type) && !present(doc.orderTotal)) doc.orderTotal = total;
+    if (/purchase\s*order/.test(type) && !present(doc.orderTotal)) doc.orderTotal = total;
     else if (/quotation|estimate|quote/.test(type) && !present(doc.quotationTotal)) doc.quotationTotal = total;
     else if (/invoice|tax invoice/.test(type) && !present(doc.invoiceTotal)) doc.invoiceTotal = total;
     return doc;
