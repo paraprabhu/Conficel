@@ -57,8 +57,13 @@ export async function onRequestPost({request, env}) {
 
   // Cloudflare supplies CF-Connecting-IP at the edge. Only its hash is stored.
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  // Match the login-time registration hash for the owner-designated laptop.
+  // Other devices retain the normal one-device/one-account binding.
+  const adminDevice = typeof env.CONFICEL_ADMIN_DEVICE_ID === 'string'
+    && env.CONFICEL_ADMIN_DEVICE_ID.length >= 32
+    && deviceId === env.CONFICEL_ADMIN_DEVICE_ID;
   const [deviceHash, ipHash] = await Promise.all([
-    digest(deviceId, env.TRIAL_HASH_SECRET),
+    digest(adminDevice ? deviceId + ':' + user.id : deviceId, env.TRIAL_HASH_SECRET),
     digest(ip, env.TRIAL_HASH_SECRET)
   ]);
 
