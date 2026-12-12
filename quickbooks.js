@@ -371,6 +371,15 @@
     return String(value || '').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
   }
 
+  // Compare the numeric document-number core. Prefixes/suffixes such as NL-SBX-
+  // and -001 are not significant; exact numeric tokens prevent 1004 matching 10040.
+  function referenceNumberMatches(left, right) {
+    const a = String(left ?? '').match(/\d+/g) || [];
+    const b = String(right ?? '').match(/\d+/g) || [];
+    if (a.length && b.length) return a.some(token => b.includes(token));
+    return !!normalizeMatchText(left) && normalizeMatchText(left) === normalizeMatchText(right);
+  }
+
   function amountValue(value) {
     const parsed = Number(String(value ?? '').replace(/[^0-9.-]/g,''));
     return Number.isFinite(parsed) ? parsed : null;
@@ -535,9 +544,14 @@
 
     // Search exact PO reference across the full loaded PO set before applying supplier filtering.
     // A vendor-ID mismatch must not hide a PO with the exact extracted reference.
-    const invoicePoNumber = String(invoice.purchaseOrderNumber || invoice.poNumber || invoice.poReference || invoice.customerPO || '').trim();
+    const relatedInvoiceReference = Array.isArray(invoice.relatedDocumentReferences)
+      ? invoice.relatedDocumentReferences.find(ref => /purchase order|\bpo\b/i.test(String(ref.documentType || ref.label || '')))
+      : null;
+    const invoicePoNumber = String(relatedInvoiceReference?.value || invoice.purchaseOrderNumber ||
+      invoice.poNumber || invoice.poReference || invoice.customerPO || invoice.relatedPurchaseOrderNumber ||
+      invoice.relatedPoNumber || invoice.purchaseOrderRef || '').trim();
     const exactReferencePos = invoicePoNumber ? purchaseOrderRecords.filter(po =>
-      normalizeMatchText(po.doc_number) === normalizeMatchText(invoicePoNumber)) : [];
+      referenceNumberMatches(invoicePoNumber, po.doc_number || po.id)) : [];
     const relevant = record => {
       const idMatches = !!(chosen && record.vendor_id && record.vendor_id === chosen.vendor.id);
       const nameMatches = supplierNameMatches(record.vendor_name);
@@ -594,15 +608,8 @@
       const tax = amountValue(invoice.taxDue ?? 0);
       const poSupplierMatch = supplierNameMatches(po.vendor_name) ||
         !!(chosen && po.vendor_id && po.vendor_id === chosen.vendor.id);
-      const normalizedInvoiceReference = normalizeMatchText(invoicePoNumber);
-      const normalizedPoReference = normalizeMatchText(po.doc_number || po.id);
-      // Exact reference or a PO number present as a separate token in a longer
-      // extracted reference (for example NL-SBX-1004-001 contains PO 1004).
-      const referenceTokens = String(invoicePoNumber || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-      const embeddedPoReference = !!normalizedPoReference &&
-        referenceTokens.some(token => normalizeMatchText(token) === normalizedPoReference);
-      const referenceMatches = !invoicePoNumber ||
-        normalizedInvoiceReference === normalizedPoReference || embeddedPoReference;
+      const referenceMatches = !!invoicePoNumber &&
+        referenceNumberMatches(invoicePoNumber, po.doc_number || po.id);
       const amountMatches = total !== null && Math.abs(total - Number(po.total_amount)) <= 0.01;
       const invoiceDate = normalizeMatchDate(invoice.invoiceDate || invoice.documentDate || invoice.date);
       const poDate = normalizeMatchDate(po.txn_date || po.transactionDate);
@@ -910,8 +917,8 @@
       const referenceKeys = docTypeFour.includes('purchase order') || docTypeFour === 'po'
         ? ['quoteReference','quotationReference','referenceQuotation','customerQuotationReference','relatedQuotationNumber','quotationNumber','quoteNumber','quotationNo','quoteNo']
         : docTypeFour.includes('invoice')
-          ? ['purchaseOrderNumber','poNumber','poReference','customerPO','orderNumber','relatedDocumentNumber']
-          : ['relatedDocumentNumber','referenceNumber','reference','documentReference','relatedQuotationNumber','quoteReference','quotationReference','purchaseOrderNumber','poNumber','poReference','customerPO','invoiceReference'];
+          ? ['purchaseOrderNumber','poNumber','poReference','customerPO','orderNumber','relatedDocumentNumber','relatedPurchaseOrderNumber','relatedPoNumber','purchaseOrderRef','po']
+          : ['relatedDocumentNumber','referenceNumber','reference','documentReference','relatedQuotationNumber','quoteReference','quotationReference','purchaseOrderNumber','poNumber','poReference','customerPO','invoiceReference','relatedPurchaseOrderNumber','relatedPoNumber','purchaseOrderRef'];
       const labelledRef = relatedRefs.find(ref => {
         const label = String(ref.documentType || ref.label || '').toLowerCase();
         return String(ref.value || '').trim() && (
@@ -951,7 +958,7 @@
           (!partyRole || !record.partyRole || record.partyRole === partyRole);
         const dateMatches = !!docDate && !!normalizeMatchDate(record.transactionDate) &&
           docDate === normalizeMatchDate(record.transactionDate);
-        const referenceMatches = !!docReference && normFour(record.documentNumber) === normFour(docReference);
+        const referenceMatches = !!docReference && referenceNumberMatches(docReference, record.documentNumber);
         const amountMatches = docTotal !== null && record.total !== null &&
           Math.abs(docTotal - Number(record.total)) <= 0.01;
         return {record,partyMatches,dateMatches,referenceMatches,amountMatches};
