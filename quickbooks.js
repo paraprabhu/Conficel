@@ -970,7 +970,9 @@
   function refreshQuickBooksRecordsIfStale() {
     if (!activeUserId || !activeRealmId || document.visibilityState !== 'visible') return;
     if (!lastAutoSyncAt || Date.now() - lastAutoSyncAt >= AUTO_SYNC_INTERVAL_MS) {
-      autoLoadQuickBooksRecords(activeRealmId, true);
+      // Reuse the in-memory QuickBooks snapshot while it is fresh; only refresh when stale.
+      // This avoids re-downloading suppliers, POs and bills on every document upload.
+      autoLoadQuickBooksRecords(activeRealmId);
     }
   }
   document.addEventListener('visibilitychange', refreshQuickBooksRecordsIfStale);
