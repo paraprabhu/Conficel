@@ -873,7 +873,12 @@
       const allowance = await reserveFreeDocument(pageCount, fileSha256);
       if (!allowance.permit) throw new Error('The server did not issue a valid extraction authorization. Please contact support before retrying.');
       const tokenBalance = document.getElementById('token-balance');
-      if (tokenBalance && allowance.tokens_remaining !== null && allowance.tokens_remaining !== undefined && Number.isFinite(Number(allowance.tokens_remaining))) {
+      if (tokenBalance && allowance.admin === true) {
+        const value = tokenBalance.querySelector('.token-balance-value');
+        const rate = tokenBalance.querySelector('.token-balance-rate');
+        if (value) value.textContent = 'ADMIN ACCESS · UNLIMITED EXTRACTION';
+        if (rate) rate.textContent = 'INFO@CONFICEL.COM';
+      } else if (tokenBalance && allowance.tokens_remaining !== null && allowance.tokens_remaining !== undefined && Number.isFinite(Number(allowance.tokens_remaining))) {
         const value = tokenBalance.querySelector('.token-balance-value');
         if (value) value.textContent = 'ELIGIBLE ' + allowance.tokens_remaining + ' OF 20 FREE TOKENS';
       }
