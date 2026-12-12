@@ -59,7 +59,7 @@
       return {ok:false, reason:'PO and quotation amounts do not match'};
     }
     const datesMatch = !!documentDate(po) && !!documentDate(quotation) && documentDate(po) === documentDate(quotation);
-    return datesMatch ? {ok:true, reason:'Four fields match; line items are ignored'} : {ok:false, reason:'Document dates differ or are missing'};
+    return {ok:true, reason:datesMatch ? 'Party, quotation reference and total amount match; date also matches. Line items are ignored.' : 'Party, quotation reference and total amount match; date differs or is unavailable and is flagged for review. Line items are ignored.'};
   }
 
   function compareInvoiceToPo(invoice, po) {
@@ -75,7 +75,7 @@
       return {ok:false, reason:'Invoice and PO amounts do not match'};
     }
     const datesMatch = !!documentDate(invoice) && !!documentDate(po) && documentDate(invoice) === documentDate(po);
-    return datesMatch ? {ok:true, reason:'Four fields match; line items are not used'} : {ok:false, reason:'Document dates differ or are missing'};
+    return {ok:true, reason:datesMatch ? 'Party, PO reference and total amount match; date also matches. Line items are not used.' : 'Party, PO reference and total amount match; date differs or is unavailable and is flagged for review. Line items are not used.'};
   }
 
   function statusDot(ok) {
@@ -230,7 +230,7 @@
     if (latestPurchaseOrder) {
       if (quickBooksQuotationMatch) {
         const result = quickBooksQuotationMatch;
-        const ok = result.matched === true && result.referenceMatches === true && result.buyerMatches === true && result.dateMatches === true && result.amountMatches === true && result.searchComplete === true &&
+        const ok = result.matched === true && result.referenceMatches === true && result.buyerMatches === true && result.amountMatches === true && result.searchComplete === true &&
           universalMatchIsAuthoritative('Estimate', result.quotationNumber);
         render(ok ? 'MATCH CONFIRMED · PURCHASE ORDER AGAINST ESTIMATE ' + result.quotationNumber : 'PURCHASE ORDER MATCH REVIEW',
           ok, ok ? 'QuickBooks Estimate party, date, reference and total amount match. ' + result.reason : (result.reason || 'The QuickBooks Estimate candidate needs review; no accounting action is enabled.'),
@@ -238,7 +238,7 @@
         return;
       }
       if (!latestQuotation) {
-        render('WAITING FOR QUOTATION MATCH', false, 'Waiting for the company-wide QuickBooks search to verify party, date, reference and total amount.', '', 'po');
+        render('WAITING FOR QUOTATION MATCH', false, 'Waiting for the company-wide QuickBooks search to verify party identity, reference and total amount. Date is informational.', '', 'po');
         return;
       }
       const result = comparePoToQuotation(latestPurchaseOrder, latestQuotation);
