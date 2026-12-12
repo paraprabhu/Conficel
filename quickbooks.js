@@ -933,6 +933,74 @@
       if (!response.ok || !Array.isArray(result.records)) throw new Error(result.error || 'Could not search QuickBooks company records.');
       const companyPoCount = mergeCompanySearchPurchaseOrders(result.records);
       if (companyPoCount && latestInvoice) renderInvoiceMatches(latestInvoice);
+
+      // Match uploaded Purchase Orders against QuickBooks Estimates (quotations).
+      // This uses the company-wide search results rather than the smaller PO cache.
+      const extractedType = String(documentData.documentType || documentData.documentSubtype || documentData.subtype || '').toLowerCase();
+      const isUploadedPo = extractedType.includes('purchase order') || extractedType.includes('purchase-order') || extractedType === 'po';
+      if (isUploadedPo) {
+        const norm = value => String(value ?? '').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');
+        const num = value => {
+          if (value === undefined || value === null || String(value).trim() === '') return null;
+          const parsed = Number(String(value).replace(/[^0-9.-]/g,''));
+          return Number.isFinite(parsed) ? parsed : null;
+        };
+        const quoteRef = String(documentData.quoteReference || documentData.quotationReference ||
+          documentData.quotationNumber || documentData.quoteNumber || documentData.relatedQuotationNumber ||
+          documentData.purchaseOrderNumber || documentData.poNumber || documentData.documentNumber || '').trim();
+        const buyer = String(documentData.buyerCustomer || documentData.customerName ||
+          documentData.buyer || documentData.customer || '').trim();
+        const poTotal = num(documentData.orderTotal ?? documentData.documentTotal ??
+          documentData.grandTotal ?? documentData.total ?? documentData.invoiceTotal);
+        const poLines = Array.isArray(documentData.lineItems) ? documentData.lineItems : [];
+        const estimates = (result.records || []).filter(record => record.entityType === 'quotation');
+        const quoteMatches = estimates.filter(record => {
+          const estimateNumber = norm(record.documentNumber);
+          const normalizedReference = norm(quoteRef);
+          const refOk = !!normalizedReference && (estimateNumber === normalizedReference ||
+            normalizedReference.split(' ').some(token => token.length > 2 && token === estimateNumber));
+          const partyOk = !!buyer && norm(record.partyName) === norm(buyer);
+          const totalOk = poTotal !== null && record.total !== null && Math.abs(poTotal - Number(record.total)) <= 0.02;
+          return refOk && partyOk && totalOk;
+        });
+        const compareEstimateLines = (sourceLines, targetLines) => {
+          if (!sourceLines.length || !targetLines.length) return {ok:false, reason:'Complete line-item data is unavailable'};
+          let passed = 0;
+          for (const line of sourceLines) {
+            const description = norm(line.description || line.itemName || line.product);
+            const matches = targetLines.filter(other => {
+              const otherDescription = norm(other.description || other.item_name || other.itemName);
+              return description && otherDescription && (description === otherDescription ||
+                description.includes(otherDescription) || otherDescription.includes(description));
+            });
+            if (matches.length !== 1) return {ok:false, reason:'Line descriptions are missing or ambiguous'};
+            const other = matches[0];
+            const qty = num(line.quantity), otherQty = num(other.quantity);
+            const rate = num(line.unitRate ?? line.unitPrice), otherRate = num(other.unit_price ?? other.unitRate ?? other.unitPrice);
+            if ([qty,otherQty,rate,otherRate].some(value => value === null) ||
+                Math.abs(qty-otherQty) > 0.0001 || Math.abs(rate-otherRate) > 0.01) {
+              return {ok:false, reason:'Line quantities or unit prices differ'};
+            }
+            passed++;
+          }
+          return {ok:passed === sourceLines.length && passed === targetLines.length,
+            reason:passed + ' line item(s) matched'};
+        };
+        const selectedEstimate = quoteMatches.length === 1 ? quoteMatches[0] : null;
+        const lineCheck = selectedEstimate
+          ? compareEstimateLines(poLines, selectedEstimate.lines || [])
+          : {ok:false,reason:quoteMatches.length > 1 ? 'More than one exact Estimate candidate was found' : 'No unique Estimate matched quotation reference, buyer and total'};
+        document.dispatchEvent(new CustomEvent('conficel:quickbooks-quotation-match', {detail:{
+          matched:!!(selectedEstimate && lineCheck.ok),
+          quotationNumber:selectedEstimate?.documentNumber || '',
+          estimateId:selectedEstimate?.externalId || '',
+          referenceMatches:!!selectedEstimate,
+          buyerMatches:!!selectedEstimate,
+          amountMatches:!!selectedEstimate,
+          lineItemsMatch:lineCheck.ok,
+          reason:lineCheck.reason
+        }}));
+      }
       const accounting = window.ConfiCelAccounting;
       if (accounting) {
         // Register the live QuickBooks adapter against the shared provider-neutral contract.
