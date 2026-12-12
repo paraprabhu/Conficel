@@ -376,7 +376,7 @@
   function normalizeMatchDate(value) {
     if (!value) return '';
     const text = String(value).trim();
-    const iso = text.match(/^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})/);
+    const iso = text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
     if (iso) return iso[1] + '-' + iso[2].padStart(2,'0') + '-' + iso[3].padStart(2,'0');
     const d = new Date(text);
     return Number.isNaN(d.getTime()) ? '' : d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
